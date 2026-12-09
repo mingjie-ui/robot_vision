@@ -13,7 +13,6 @@ __pycache__/
 
 # ---------- 数据集与训练中间产物 ----------
 dataset/
-yolo_debt/
 *.cache
 *.npy
 *.npz
