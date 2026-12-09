@@ -1,0 +1,111 @@
+# ============================================================
+#  区域二视觉工程 —— Git 忽略规则
+#  原则：源码/文档/小配置入库；大文件、生成物、运行时产物不入库
+# ============================================================
+
+# ---------- Python 环境 ----------
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ---------- 数据集与训练中间产物 ----------
+dataset/
+yolo_debt/
+*.cache
+*.npy
+*.npz
+
+# ---------- 待清理 / 归档目录 ----------
+没用的/
+
+# ---------- 运行时产物 ----------
+runs/
+logs/
+
+# ---------- ESP32 编译产物 ----------
+esp32/build*/
+esp32/**/build/
+*.bin
+*.elf
+*.map
+esp32/**/zone2_model_data.cpp
+
+# ---------- 模型权重：只留我们训练的 4 个 ----------
+weights/*
+!weights/zone2_lit.tflite
+!weights/zone2_site.tflite
+!weights/zone2_A_vivid.tflite
+!weights/zone2_B_gray.tflite
+!weights/*.md
+!weights/*.json
+!weights/.gitkeep
+
+# ---------- 上游预训练权重（不是我们的产物） ----------
+*.pt
+*.pth
+*.onnx
+*.keras
+*.saved_model
+
+# ---------- C++ 主机的原始输入与中间产物 ----------
+sim/ts_host/raw/
+sim/ts_host/*.obj
+sim/ts_host/*.exe
+*.raw
+
+# ---------- 仿真大件 ----------
+sim/pose_lib/
+sim/**/*.zip
+sim/**/*.mp4
+sim/**/out/
+sim/**/out_*/
+sim/**/twoline_check/
+sim/**/phone_check/
+sim/**/phone_photos/
+sim/**/openloop2_out/
+sim/**/openloop_out/
+sim/**/openloop_out_spec/
+sim/**/demo_path/
+sim/**/demo_pitch/
+sim/**/demo_video/
+sim/**/three_stage_out/
+sim/**/viz_out/
+sim/**/lit_out*/
+
+# ---------- 硬件大件 ----------
+hardware/field/*.blend
+hardware/field/*.blend1
+hardware/field/*.fbx
+hardware/field/*.glb
+
+# ---------- 通用媒体（体积大、可重生成） ----------
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+*.mp3
+*.wav
+*.mp4
+*.pdf
+*.xlsx
+*.docx
+*.pptx
+
+# ---------- 编辑器 / 系统 ----------
+.vscode/
+.idea/
+*.swp
+*~
+Thumbs.db
+desktop.ini
+
+# ---------- 临时文件 ----------
+*.tmp
+*.bak
+*.bak_*
+*.log
+~$*

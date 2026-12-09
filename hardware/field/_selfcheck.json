@@ -1,0 +1,1182 @@
+{
+  "unit": {
+    "system": "METRIC",
+    "length_unit": "METERS",
+    "scale_length": 1.0
+  },
+  "checks": {
+    "unit_scale_1BU_is_1m": {
+      "pass": true,
+      "detail": "scale_length=1.0 length_unit=METERS"
+    },
+    "entry_1500x750_y0": {
+      "pass": true,
+      "detail": "[0.0, 1500.0, 0.0, 750.0]"
+    },
+    "pad_red_750x750_x0_y750": {
+      "pass": true,
+      "detail": "[0.0, 750.0, 750.0, 1500.0]"
+    },
+    "pad_blue_750x750_x750_y750": {
+      "pass": true,
+      "detail": "[750.0, 1500.0, 750.0, 1500.0]"
+    },
+    "ground_covers_field": {
+      "pass": true,
+      "detail": "[-2250.0, 3750.0, -2250.0, 3750.0]"
+    },
+    "frame_outer_350.0x350.0": {
+      "pass": true,
+      "detail": "w=350.0000 h=350.0000"
+    },
+    "frame_near_edge_y_75.0": {
+      "pass": true,
+      "detail": "y_min=75.0000"
+    },
+    "frame_center_x_750.0": {
+      "pass": true,
+      "detail": "cx=750.0000"
+    },
+    "split_tape_center_y_750.0": {
+      "pass": true,
+      "detail": "y=[740.000,760.000] center=750.000"
+    },
+    "split_tape_width_20.0": {
+      "pass": true,
+      "detail": "w=20.000"
+    },
+    "border_tape_width_20.0": {
+      "pass": true,
+      "detail": "line_perimeter_s h=20.000"
+    },
+    "border_on_all_four_edges": {
+      "pass": true,
+      "detail": "S/N/W/E 四个对象都在"
+    },
+    "all_normals_up": {
+      "pass": true,
+      "detail": "所有面法线 +Z（Unity 里 +Y，从上方可见）"
+    },
+    "all_identity_transforms": {
+      "pass": true,
+      "detail": "物体变换都是单位矩阵（Unity 里不会有多余旋转/缩放）"
+    },
+    "all_have_uv": {
+      "pass": true,
+      "detail": "每个网格都有 UVMap（贴图需要）"
+    },
+    "material_MAT_entry_white_no_procedural": {
+      "pass": true,
+      "detail": "BSDF_PRINCIPLED,NORMAL_MAP,OUTPUT_MATERIAL,TEX_IMAGE,TEX_IMAGE"
+    },
+    "material_MAT_floor_tiles_no_procedural": {
+      "pass": true,
+      "detail": "BSDF_PRINCIPLED,OUTPUT_MATERIAL,TEX_IMAGE"
+    },
+    "material_MAT_pad_blue_no_procedural": {
+      "pass": true,
+      "detail": "BSDF_PRINCIPLED,NORMAL_MAP,OUTPUT_MATERIAL,TEX_IMAGE,TEX_IMAGE"
+    },
+    "material_MAT_pad_red_no_procedural": {
+      "pass": true,
+      "detail": "BSDF_PRINCIPLED,NORMAL_MAP,OUTPUT_MATERIAL,TEX_IMAGE,TEX_IMAGE"
+    },
+    "material_MAT_tape_no_procedural": {
+      "pass": true,
+      "detail": "BSDF_PRINCIPLED,OUTPUT_MATERIAL"
+    },
+    "all_images_packed_in_blend": {
+      "pass": true,
+      "detail": "7/7 packed"
+    },
+    "glb_version_2.0": {
+      "pass": true,
+      "detail": "{'generator': 'Khronos glTF Blender I/O v5.2.41', 'version': '2.0'}"
+    },
+    "glb_no_cameras": {
+      "pass": true,
+      "detail": "cameras=0"
+    },
+    "glb_images_embedded": {
+      "pass": true,
+      "detail": "images=7 全部走 bufferView（内嵌）"
+    },
+    "glb_images_png": {
+      "pass": true,
+      "detail": "image/png"
+    },
+    "glb_size_1.5m_ground6m": {
+      "pass": true,
+      "detail": "场地+地坪 x=6.0000 z=6.0000 m（地坪 6 m，场地 1.5 m 内含）"
+    },
+    "glb_flat_in_Y": {
+      "pass": true,
+      "detail": "Y 方向只有 0.80 mm（平面场地，Y=高度）"
+    },
+    "glb_y_is_height": {
+      "pass": true,
+      "detail": "布垫 Y=0.4mm（面高度），地面 Y=0 → 证明确实 Y-up"
+    },
+    "glb_forward_is_minus_z": {
+      "pass": true,
+      "detail": "入口区 glTF z∈[-0.7500, 0.0000]（Blender +y → glTF -z）"
+    },
+    "glb_entry_x_0_to_1.5": {
+      "pass": true,
+      "detail": "x∈[0.0000, 1.5000]"
+    },
+    "glb_frame_near_edge_0.075m": {
+      "pass": true,
+      "detail": "frame z∈[-0.4250,-0.0750] → 近边 0.0750 m"
+    },
+    "glb_materials_count_5": {
+      "pass": true,
+      "detail": "5 个材质"
+    },
+    "glb_4_materials_textured": {
+      "pass": true,
+      "detail": "['MAT_floor_tiles', 'MAT_entry_white', 'MAT_pad_blue', 'MAT_pad_red']"
+    },
+    "glb_tape_is_flat_basecolor": {
+      "pass": true,
+      "detail": "胶带用纯 baseColorFactor=[0.10702310502529144, 0.10224173218011856, 0.09305896610021591, 1]（线性，对 92/90/86 sRGB）"
+    },
+    "glb_textured_basecolor_is_white": {
+      "pass": true,
+      "detail": "有贴图的材质 baseColorFactor=1（不让贴图被染色）"
+    },
+    "glb_metallic_zero": {
+      "pass": true,
+      "detail": "metallicFactor 全为 0（布料/胶带/瓷砖都不是金属）"
+    },
+    "glb_normals_point_up": {
+      "pass": true,
+      "detail": "14 个网格的法线均值都≈(0, +1, 0)（Unity 里朝上、单面可见）"
+    },
+    "fbx_upaxis_Y": {
+      "pass": true,
+      "detail": "UpAxis=1 sign=1（1=Y）"
+    },
+    "fbx_scale_6m_ground": {
+      "pass": true,
+      "detail": "UnitScaleFactor=100.0 → 1 unit = 1.0 m；包围盒 6.000 × 0.80mm × 6.000 m"
+    },
+    "fbx_y_is_height": {
+      "pass": true,
+      "detail": "Y 跨度 0.800 mm（高度轴）"
+    },
+    "fbx_forward_is_minus_z": {
+      "pass": true,
+      "detail": "入口区 x span 1.500 m, z∈[-0.7500,0.0000] m → Blender +y(车头) 映射到 FBX 的 -Z"
+    },
+    "fbx_no_model_rotation": {
+      "pass": true,
+      "detail": "0 个 Model 变换，旋转全 0"
+    },
+    "fbx_textures_referenced": {
+      "pass": true,
+      "detail": "14 个 png 引用，例：['D:\\\\robot_vision\\\\hardware\\\\field\\\\field_tex_blue_albedo.png', 'D:\\\\robot_vision\\\\hardware\\\\field\\\\field_tex_blue_normal.png']"
+    },
+    "top_split_band_y750": {
+      "pass": true,
+      "detail": "分界暗带 y∈[740.70,759.30] 中心 750.00 mm（期望 750±1.1）"
+    },
+    "top_frame_near_edge_75": {
+      "pass": true,
+      "detail": "起始框近边（暗带外沿）y=75.70 mm（期望 75.0±1.1）"
+    },
+    "top_frame_far_edge_425": {
+      "pass": true,
+      "detail": "起始框远边 y=423.52 mm（期望 425.0±1.1）"
+    },
+    "top_frame_350_measured": {
+      "pass": true,
+      "detail": "像素量得框高 347.81 mm（期望 350）"
+    },
+    "top_frame_350_wide": {
+      "pass": true,
+      "detail": "框线外沿 x: 左 575.55 / 右 924.45 → 宽 348.91 mm"
+    },
+    "top_field_edges_visible": {
+      "pass": true,
+      "detail": "列向检出 4 条暗带（左右边框 + 起始框左右线 = 4 条）"
+    },
+    "top_red_pad_is_red": {
+      "pass": true,
+      "detail": "R-B=60.6"
+    },
+    "top_blue_pad_is_blue": {
+      "pass": true,
+      "detail": "B-R=54.4"
+    },
+    "top_entry_is_white": {
+      "pass": true,
+      "detail": "mean=212.3"
+    },
+    "top_red_blue_boundary_x750": {
+      "pass": true,
+      "detail": "红→蓝翻转中点 x=750.00 mm（红止于 739.61，蓝起于 760.39，中间是 20 mm 灰胶带）"
+    },
+    "cam_start_split_y750_matches": {
+      "pass": true,
+      "detail": "实测行 742.5 vs 解析 744.5（差 -2.0 px）"
+    },
+    "cam_start_far_border_y1490_matches": {
+      "pass": true,
+      "detail": "实测行 408.5 vs 解析 410.1（差 -1.6 px）"
+    },
+    "cam_mid_split_y750_matches": {
+      "pass": true,
+      "detail": "实测行 946.5 vs 解析 949.1（差 -2.6 px）"
+    },
+    "cam_mid_far_border_y1490_matches": {
+      "pass": true,
+      "detail": "实测行 443.0 vs 解析 444.0（差 -1.0 px）"
+    },
+    "cam_entry_far_border_y1490_matches": {
+      "pass": true,
+      "detail": "实测行 498.0 vs 解析 499.9（差 -1.9 px）"
+    },
+    "cam_inside_far_border_y1490_matches": {
+      "pass": true,
+      "detail": "实测行 663.0 vs 解析 665.0（差 -2.0 px）"
+    }
+  },
+  "blend_meshes": {
+    "frame_start_e": {
+      "bbox_mm": [
+        905.0,
+        925.0,
+        95.0,
+        405.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "frame_start_n": {
+      "bbox_mm": [
+        575.0,
+        925.0,
+        405.0,
+        425.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "frame_start_s": {
+      "bbox_mm": [
+        575.0,
+        925.0,
+        75.0,
+        95.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "frame_start_w": {
+      "bbox_mm": [
+        575.0,
+        595.0,
+        95.0,
+        405.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "ground_tiles": {
+      "bbox_mm": [
+        -2250.0,
+        3750.0,
+        -2250.0,
+        3750.0,
+        0.0,
+        0.0
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_floor_tiles"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "line_mid_x750": {
+      "bbox_mm": [
+        740.0,
+        760.0,
+        760.0,
+        1480.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "line_perimeter_e": {
+      "bbox_mm": [
+        1480.0,
+        1500.0,
+        20.0,
+        1480.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "line_perimeter_n": {
+      "bbox_mm": [
+        0.0,
+        1500.0,
+        1480.0,
+        1500.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "line_perimeter_s": {
+      "bbox_mm": [
+        0.0,
+        1500.0,
+        0.0,
+        20.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "line_perimeter_w": {
+      "bbox_mm": [
+        0.0,
+        20.0,
+        20.0,
+        1480.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "line_split_y750": {
+      "bbox_mm": [
+        20.0,
+        1480.0,
+        740.0,
+        760.0,
+        0.8,
+        0.8
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_tape"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "mat_entry": {
+      "bbox_mm": [
+        0.0,
+        1500.0,
+        0.0,
+        750.0,
+        0.4,
+        0.4
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_entry_white"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "pad_blue": {
+      "bbox_mm": [
+        750.0,
+        1500.0,
+        750.0,
+        1500.0,
+        0.4,
+        0.4
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_pad_blue"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    },
+    "pad_red": {
+      "bbox_mm": [
+        0.0,
+        750.0,
+        750.0,
+        1500.0,
+        0.4,
+        0.4
+      ],
+      "verts": 4,
+      "tris": 1,
+      "materials": [
+        "MAT_pad_red"
+      ],
+      "uv_layers": [
+        "UVMap"
+      ],
+      "identity_transform": true,
+      "normal_z": [
+        1.0
+      ]
+    }
+  },
+  "frame_union_mm": [
+    575.0,
+    925.0,
+    75.0,
+    425.0
+  ],
+  "blend_materials": {
+    "MAT_entry_white": {
+      "nodes": [
+        "BSDF_PRINCIPLED",
+        "NORMAL_MAP",
+        "OUTPUT_MATERIAL",
+        "TEX_IMAGE",
+        "TEX_IMAGE"
+      ],
+      "images": [
+        "TEX_entry_albedo",
+        "TEX_entry_normal"
+      ]
+    },
+    "MAT_floor_tiles": {
+      "nodes": [
+        "BSDF_PRINCIPLED",
+        "OUTPUT_MATERIAL",
+        "TEX_IMAGE"
+      ],
+      "images": [
+        "TEX_floor_tiles"
+      ]
+    },
+    "MAT_pad_blue": {
+      "nodes": [
+        "BSDF_PRINCIPLED",
+        "NORMAL_MAP",
+        "OUTPUT_MATERIAL",
+        "TEX_IMAGE",
+        "TEX_IMAGE"
+      ],
+      "images": [
+        "TEX_pad_blue_albedo",
+        "TEX_pad_blue_normal"
+      ]
+    },
+    "MAT_pad_red": {
+      "nodes": [
+        "BSDF_PRINCIPLED",
+        "NORMAL_MAP",
+        "OUTPUT_MATERIAL",
+        "TEX_IMAGE",
+        "TEX_IMAGE"
+      ],
+      "images": [
+        "TEX_pad_red_albedo",
+        "TEX_pad_red_normal"
+      ]
+    },
+    "MAT_tape": {
+      "nodes": [
+        "BSDF_PRINCIPLED",
+        "OUTPUT_MATERIAL"
+      ],
+      "images": []
+    }
+  },
+  "blend_images_packed": {
+    "TEX_entry_albedo": true,
+    "TEX_entry_normal": true,
+    "TEX_floor_tiles": true,
+    "TEX_pad_blue_albedo": true,
+    "TEX_pad_blue_normal": true,
+    "TEX_pad_red_albedo": true,
+    "TEX_pad_red_normal": true
+  },
+  "glb": {
+    "bytes": 8975216,
+    "asset": {
+      "generator": "Khronos glTF Blender I/O v5.2.41",
+      "version": "2.0"
+    },
+    "nodes": 14,
+    "meshes": 14,
+    "materials": 5,
+    "images": 7,
+    "textures": 7,
+    "extensions": [
+      "KHR_materials_specular"
+    ],
+    "cameras": []
+  },
+  "glb_node_names": [
+    "frame_start_e",
+    "frame_start_n",
+    "frame_start_s",
+    "frame_start_w",
+    "ground_tiles",
+    "line_mid_x750",
+    "line_perimeter_e",
+    "line_perimeter_n",
+    "line_perimeter_s",
+    "line_perimeter_w",
+    "line_split_y750",
+    "mat_entry",
+    "pad_blue",
+    "pad_red"
+  ],
+  "glb_mesh_bbox_m": {
+    "frame_start_e": [
+      0.905,
+      0.0008,
+      -0.405,
+      0.925,
+      0.0008,
+      -0.095
+    ],
+    "frame_start_n": [
+      0.575,
+      0.0008,
+      -0.425,
+      0.925,
+      0.0008,
+      -0.405
+    ],
+    "frame_start_s": [
+      0.575,
+      0.0008,
+      -0.095,
+      0.925,
+      0.0008,
+      -0.075
+    ],
+    "frame_start_w": [
+      0.575,
+      0.0008,
+      -0.405,
+      0.595,
+      0.0008,
+      -0.095
+    ],
+    "ground_tiles": [
+      -2.25,
+      0.0,
+      -3.75,
+      3.75,
+      0.0,
+      2.25
+    ],
+    "line_mid_x750": [
+      0.74,
+      0.0008,
+      -1.48,
+      0.76,
+      0.0008,
+      -0.76
+    ],
+    "line_perimeter_e": [
+      1.48,
+      0.0008,
+      -1.48,
+      1.5,
+      0.0008,
+      -0.02
+    ],
+    "line_perimeter_n": [
+      0.0,
+      0.0008,
+      -1.5,
+      1.5,
+      0.0008,
+      -1.48
+    ],
+    "line_perimeter_s": [
+      0.0,
+      0.0008,
+      -0.02,
+      1.5,
+      0.0008,
+      0.0
+    ],
+    "line_perimeter_w": [
+      0.0,
+      0.0008,
+      -1.48,
+      0.02,
+      0.0008,
+      -0.02
+    ],
+    "line_split_y750": [
+      0.02,
+      0.0008,
+      -0.76,
+      1.48,
+      0.0008,
+      -0.74
+    ],
+    "mat_entry": [
+      0.0,
+      0.0004,
+      -0.75,
+      1.5,
+      0.0004,
+      0.0
+    ],
+    "pad_blue": [
+      0.75,
+      0.0004,
+      -1.5,
+      1.5,
+      0.0004,
+      -0.75
+    ],
+    "pad_red": [
+      0.0,
+      0.0004,
+      -1.5,
+      0.75,
+      0.0004,
+      -0.75
+    ]
+  },
+  "glb_total_bbox_m": [
+    -2.25,
+    0.0,
+    -3.75,
+    3.75,
+    0.0008,
+    2.25
+  ],
+  "glb_pad_y_m": {
+    "pad_red": [
+      0.4,
+      0.4
+    ],
+    "pad_blue": [
+      0.4,
+      0.4
+    ],
+    "mat_entry": [
+      0.4,
+      0.4
+    ]
+  },
+  "glb_frame_z_m": [
+    -0.425,
+    -0.075
+  ],
+  "glb_materials": [
+    {
+      "name": "MAT_tape",
+      "baseColorFactor": [
+        0.10702310502529144,
+        0.10224173218011856,
+        0.09305896610021591,
+        1
+      ],
+      "baseColorTexture": null,
+      "metallicFactor": 0,
+      "roughnessFactor": 0.7200000286102295,
+      "normalTexture": null,
+      "has_any_texture": false
+    },
+    {
+      "name": "MAT_floor_tiles",
+      "baseColorFactor": null,
+      "baseColorTexture": 0,
+      "metallicFactor": 0,
+      "roughnessFactor": 0.41999998688697815,
+      "normalTexture": null,
+      "has_any_texture": true
+    },
+    {
+      "name": "MAT_entry_white",
+      "baseColorFactor": null,
+      "baseColorTexture": 2,
+      "metallicFactor": 0,
+      "roughnessFactor": 0.8999999761581421,
+      "normalTexture": 1,
+      "has_any_texture": true
+    },
+    {
+      "name": "MAT_pad_blue",
+      "baseColorFactor": null,
+      "baseColorTexture": 4,
+      "metallicFactor": 0,
+      "roughnessFactor": 0.8799999952316284,
+      "normalTexture": 3,
+      "has_any_texture": true
+    },
+    {
+      "name": "MAT_pad_red",
+      "baseColorFactor": null,
+      "baseColorTexture": 6,
+      "metallicFactor": 0,
+      "roughnessFactor": 0.8799999952316284,
+      "normalTexture": 5,
+      "has_any_texture": true
+    }
+  ],
+  "glb_normal_mean": {
+    "frame_start_e": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "frame_start_n": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "frame_start_s": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "frame_start_w": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "ground_tiles": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "line_mid_x750": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "line_perimeter_e": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "line_perimeter_n": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "line_perimeter_s": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "line_perimeter_w": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "line_split_y750": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "mat_entry": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "pad_blue": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "pad_red": [
+      0.0,
+      1.0,
+      0.0
+    ]
+  },
+  "fbx": {
+    "bytes": 73388,
+    "version": 7400
+  },
+  "fbx_globalsettings": {
+    "UpAxis": 1.0,
+    "UpAxisSign": 1.0,
+    "FrontAxis": 2.0,
+    "FrontAxisSign": 1.0,
+    "CoordAxis": 0.0,
+    "CoordAxisSign": 1.0,
+    "UnitScaleFactor": 100.0,
+    "OriginalUnitScaleFactor": 100.0
+  },
+  "fbx_unit_scale_factor": 100.0,
+  "fbx_vertex_unit_m": 1.0,
+  "fbx_vertex_bbox_raw": [
+    -2.25,
+    0.0,
+    -3.75,
+    3.75,
+    0.0008,
+    2.25
+  ],
+  "fbx_vertex_count": 56,
+  "fbx_size_m": [
+    6.0,
+    0.0008,
+    6.0
+  ],
+  "fbx_entry_z_m": [
+    -0.75,
+    0.0
+  ],
+  "fbx_model_transforms": [],
+  "fbx_texture_refs": [
+    "D:\\robot_vision\\hardware\\field\\field_tex_blue_albedo.png",
+    "D:\\robot_vision\\hardware\\field\\field_tex_blue_normal.png",
+    "D:\\robot_vision\\hardware\\field\\field_tex_entry_albedo.png",
+    "D:\\robot_vision\\hardware\\field\\field_tex_entry_normal.png",
+    "D:\\robot_vision\\hardware\\field\\field_tex_floor_tiles.png",
+    "D:\\robot_vision\\hardware\\field\\field_tex_red_albedo.png",
+    "D:\\robot_vision\\hardware\\field\\field_tex_red_normal.png",
+    "field_tex_blue_albedo.png",
+    "field_tex_blue_normal.png",
+    "field_tex_entry_albedo.png",
+    "field_tex_entry_normal.png",
+    "field_tex_floor_tiles.png",
+    "field_tex_red_albedo.png",
+    "field_tex_red_normal.png"
+  ],
+  "render_checks": {
+    "top_row_runs_mm": [
+      [
+        1489.92,
+        1499.77,
+        1480.08,
+        123.0
+      ],
+      [
+        750.0,
+        759.3,
+        740.7,
+        799.5
+      ],
+      [
+        414.77,
+        423.52,
+        406.02,
+        1106.0
+      ],
+      [
+        85.0,
+        94.3,
+        75.7,
+        1407.5
+      ],
+      [
+        9.53,
+        18.83,
+        0.23,
+        1476.5
+      ]
+    ],
+    "top_frame_h_mm": 347.81,
+    "top_split_y_measured": 750.0,
+    "top_frame_near_y_measured": 75.7,
+    "top_frame_far_y_measured": 423.52,
+    "top_col_runs_mm": [
+      [
+        8.98,
+        -0.86,
+        18.83
+      ],
+      [
+        584.84,
+        575.55,
+        594.14
+      ],
+      [
+        915.16,
+        905.86,
+        924.45
+      ],
+      [
+        1490.47,
+        1481.17,
+        1499.77
+      ]
+    ],
+    "top_frame_width_mm": 348.91,
+    "top_patch_rgb": {
+      "red": [
+        227.6,
+        167.6,
+        167.0
+      ],
+      "blue": [
+        159.6,
+        190.3,
+        213.9
+      ],
+      "white": [
+        216.1,
+        213.6,
+        207.3
+      ]
+    },
+    "top_rb_flip_x_mm": 750.0,
+    "top_rb_edges_mm": [
+      739.61,
+      760.39
+    ],
+    "cameras": {
+      "start": {
+        "split_y750": {
+          "expected_row": 744.5,
+          "expected_col": 800.0,
+          "measured_row": 742.5,
+          "err_px": -2.0
+        },
+        "far_border_y1490": {
+          "expected_row": 410.1,
+          "expected_col": 800.0,
+          "measured_row": 408.5,
+          "err_px": -1.6
+        },
+        "dark_runs_rows": [
+          [
+            147.5,
+            0,
+            295
+          ],
+          [
+            408.5,
+            407,
+            410
+          ],
+          [
+            742.5,
+            733,
+            752
+          ]
+        ]
+      },
+      "mid": {
+        "split_y750": {
+          "expected_row": 949.1,
+          "expected_col": 800.0,
+          "measured_row": 946.5,
+          "err_px": -2.6
+        },
+        "far_border_y1490": {
+          "expected_row": 444.0,
+          "expected_col": 800.0,
+          "measured_row": 443.0,
+          "err_px": -1.0
+        },
+        "dark_runs_rows": [
+          [
+            151.5,
+            0,
+            303
+          ],
+          [
+            312.5,
+            312,
+            313
+          ],
+          [
+            443.0,
+            441,
+            445
+          ],
+          [
+            946.5,
+            929,
+            964
+          ]
+        ]
+      },
+      "entry": {
+        "split_y750": {
+          "expected_row": 1531.8,
+          "expected_col": 800.0,
+          "out_of_frame": true
+        },
+        "far_border_y1490": {
+          "expected_row": 499.9,
+          "expected_col": 800.0,
+          "measured_row": 498.0,
+          "err_px": -1.9
+        },
+        "dark_runs_rows": [
+          [
+            157.5,
+            0,
+            315
+          ],
+          [
+            498.0,
+            495,
+            501
+          ]
+        ]
+      },
+      "inside": {
+        "split_y750": {
+          "expected_row": -5882.2,
+          "expected_col": 9292.6,
+          "out_of_frame": true
+        },
+        "far_border_y1490": {
+          "expected_row": 665.0,
+          "expected_col": 64.1,
+          "measured_row": 663.0,
+          "err_px": -2.0
+        },
+        "dark_runs_rows": [
+          [
+            164.5,
+            0,
+            329
+          ],
+          [
+            663.0,
+            656,
+            670
+          ]
+        ]
+      }
+    }
+  },
+  "summary": {
+    "pass": 59,
+    "fail": 0,
+    "failed": []
+  }
+}

@@ -1,0 +1,137 @@
+// 段时长换算（原地转 / 直行）。lag 的处理和 mode 2 一致：
+//   lag>0 = 停指令后还会多走/多转 lag ms → 指令时长要**扣掉**它。
+static uint32_t m3TurnMs(float deg) {
+  const float w = rotRate((float)g_pp.turnarg);
+  if (w < 0.2f) return 0;
+  float ms = fabsf(deg) / w * 1000.0f - (float)g_pp.lag;
+  if (ms < 0.0f) ms = 0.0f;
+  if (ms > 6000.0f) ms = 6000.0f;
+  return (uint32_t)ms;
+}
+
+static uint32_t m3DriveMs(float d) {
+  const float v = fwdRate((float)g_pp.fwdarg);
+  if (v < 1.0f) return 0;
+  float ms = fabsf(d) / v * 1000.0f - (float)g_pp.lag;
+  if (ms < 0.0f) ms = 0.0f;
+  if (ms > 12000.0f) ms = 12000.0f;
+  return (uint32_t)ms;
+}
+
+// ---- 位姿 → 段计划（原地转 + 直行，最多三段）----
+// 目标：车头（=相机）走到 (ytx, yty)，朝向 +y（ψ=0）
+//   ① 转向 Δθ = 目标朝向 − 当前朝向 = −ψ      （纯旋转，位置完全不变）
+//   ② 直行 d  = yty − y0                       （朝向已经是 +y，纯平移）
+//   ③ 横向偏差 Δx = ytx − x0：
+//        首轮**不修** —— 先按 ①② 走过去，让 S_VERIFY 用一张新照片判。
+//        修正轮才用直角侧移：转 ±90° → 直行 |Δx| → 转回 ∓90°，**朝向一点不变**。
+//        （这就是"能原地转"带来的最大好处：横向真的能修。）
+//   保护：修正轮单段转向 ≤95°、侧移 ≤400 mm 且侧移后仍在场地内、
+//         累计转角 ≤ ±180°（CUM_TURN_MAX_DEG），修正次数 ≤ TS_MAX_FIXES。
+static void planPlanOnce() {
+  const int argT = g_pp.turnarg;                 // 原地转的角速度百分比
+  const int argF = g_pp.fwdarg;                  // 直行的线速度百分比
+  const float dx = g_pp.ytx - g_pl.x0;           // 横向偏差（右正）
+  const float dy = g_pp.yty - g_pl.y0;           // 纵深偏差（沿 +y）
+  const bool  correcting = (g_pl.m3Fixes > 0);
+  const bool  needLat = (fabsf(dx) > TS_VERIFY_TOL_MM);
+  const bool  needDep = (fabsf(dy) > TS_VERIFY_TOL_MM);
+  // 修正轮先修"误差更大的那一轴"；首轮永远走 ①②
+  const bool  doLat = correcting && g_pl.hasX && needLat &&
+                      (fabsf(dx) >= fabsf(dy));
+
+  int      c3[3] = {CMD_S, CMD_S, CMD_S};
+  int      a3[3] = {0, 0, 0};
+  uint32_t m3[3] = {0, 0, 0};
+  float    ang3[3] = {0.0f, 0.0f, 0.0f};          // 每段的**带符号**转角（只用于累计保护）
+  int      n = 0;
+  float    dtheta = 0.0f, dist = 0.0f;
+  const char *kind = "none";
+
+  if (doLat) {
+    // ---- 直角侧移：转 ±90° → 直行 |Δx| → 转回 ∓90° ----
+    if (fabsf(dx) > TS_SHIFT_MAX_MM) { planFail("shift_too_far"); return; }
+    const float xt = g_pl.x0 + dx;
+    if (xt < TS_FIELD_X_MIN || xt > TS_FIELD_X_MAX) {
+      Serial.printf("[plan] NG 侧移后车头 x=%.0f 会出场地（允许 %.0f..%.0f）→ 不修，停车\n",
+                    (double)xt, (double)TS_FIELD_X_MIN, (double)TS_FIELD_X_MAX);
+      planFail("shift_no_space");
+      return;
+    }
+    const float    th = (dx > 0.0f) ? 90.0f : -90.0f;
+    const uint32_t t1 = m3TurnMs(th);
+    const uint32_t t2 = m3DriveMs(fabsf(dx));
+    if (t1 < 60 || t2 < 60) { planFail("shift_too_short"); return; }
+    c3[0] = (th > 0.0f) ? 2 : 1; a3[0] = argT; m3[0] = t1; ang3[0] = th;
+    c3[1] = 0;                   a3[1] = argF; m3[1] = t2;
+    c3[2] = (th > 0.0f) ? 1 : 2; a3[2] = argT; m3[2] = t1; ang3[2] = -th;
+    n = 3;
+    dtheta = th;
+    dist   = fabsf(dx);
+    kind   = "side_shift";
+  } else {
+    // ---- ① 先原地转到位（朝向 +y）② 再沿 +y 直行 ----
+    float th = -g_pl.psi;
+    const float limDeg = correcting ? 95.0f : 60.0f;
+    if (th >  limDeg) th =  limDeg;
+    if (th < -limDeg) th = -limDeg;
+    if (fabsf(th) < TS_MIN_TURN_DEG) th = 0.0f;
+    float d = dy;
+    if (d < 0.0f) d = 0.0f;                       // 过头了不倒退（倒车没有里程标定）
+    if (d > TS_MAX_DRIVE_MM) d = TS_MAX_DRIVE_MM;
+    if (th != 0.0f) {
+      const uint32_t t1 = m3TurnMs(th);
+      if (t1 >= 60) { c3[n] = (th > 0.0f) ? 2 : 1; a3[n] = argT; m3[n] = t1; ang3[n] = th; ++n; }
+    }
+    if (d >= TS_MIN_DRIVE_MM) {
+      const uint32_t t2 = m3DriveMs(d);
+      if (t2 >= 60) { c3[n] = 0; a3[n] = argF; m3[n] = t2; ++n; }
+    }
+    dtheta = th;
+    dist   = d;
+    kind   = "align_drive";
+  }
+
+  // ---- 累计转角保护（原地转最容易犯的错就是越修越歪）----
+  float cumAdd = 0.0f;
+  for (int i = 0; i < n; ++i) cumAdd += ang3[i];
+  if (fabsf(g_pl.cumDeg + cumAdd) > CUM_TURN_MAX_DEG) {
+    Serial.printf("[plan] NG 累计转角会超 ±%.0f°（现在 %+.1f°，这次 %+.1f°）→ 不动作，停车\n",
+                  (double)CUM_TURN_MAX_DEG, (double)g_pl.cumDeg, (double)cumAdd);
+    planFail("cum_limit");
+    return;
+  }
+
+  // ---- 落盘到段计划（cmdTask 的 mode 3 分支按时序自己走）----
+  uint32_t total = 0;
+  for (int i = 0; i < 3; ++i) {
+    g_pl.segCmd[i] = c3[i];
+    g_pl.segArg[i] = a3[i];
+    g_pl.segMs[i]  = (i < n) ? m3[i] : 0;
+    segSet(i, c3[i], a3[i], g_pl.segMs[i]);
+    total += g_pl.segMs[i];
+  }
+  g_pl.nseg    = n;
+  g_pl.cumDeg += cumAdd;                 // ★ 累计角在**计划发出时**就记（和 mode 2 一致）
+  g_pl.dtheta  = dtheta;
+  g_pl.dist    = dist;
+  g_pl.durMs   = (float)total;
+  g_pl.turnMs3  = (n > 0 && (c3[0] == 1 || c3[0] == 2)) ? (float)m3[0] : 0.0f;
+  g_pl.driveMs3 = (n > 1 && c3[1] == 0) ? (float)m3[1]
+                : ((n > 0 && c3[0] == 0) ? (float)m3[0] : 0.0f);
+  g_pl.lastCmd = (n > 0) ? c3[0] : CMD_S;
+  g_pl.lastArg = (n > 0) ? a3[0] : 0;
+
+  // 预计到位（只用于打印：直线段沿 +y 走 dist）
+  const float xEnd = g_pl.x0 + (kind[0] == 's' ? dx : 0.0f);
+  const float yEnd = g_pl.y0 + (kind[0] == 's' ? 0.0f : dist);
+  Serial.printf("[plan] m3 规划 kind=%s：Δθ=%+.1f°（ψ=%+.2f°→0）转 %lums；"
+                "直行 %+.0fmm %lums；横向 Δx=%+.0fmm；段数=%d 合计 %lums；"
+                "预计到位 (%.0f,%.0f) 目标 (%.0f,%.0f)%s\n",
+                kind, (double)dtheta, (double)g_pl.psi,
+                (unsigned long)(uint32_t)g_pl.turnMs3, (double)dist,
+                (unsigned long)(uint32_t)g_pl.driveMs3, (double)dx, n,
+                (unsigned long)total, (double)xEnd, (double)yEnd,
+                (double)g_pp.ytx, (double)g_pp.yty,
+                (!needLat) ? "" : (doLat ? "（本轮修横向）" : "（横向超差，留给修正轮）"));
+}
