@@ -61,6 +61,17 @@
  *   TflmInfer  —— 板端 YOLO（int8 tflite），比赛用这个
  */
 
+// ============================================================================
+// ★ 证据纯净开关：比赛固件**禁止一切注入/模拟**，保证 cmd_/rec_/ack_/run_ 里
+//   每一行都来自真实硬件（相机 / 下位机 UART）。
+//   要打开 rec blast / ack blast / sts inject 这类台架自测命令，
+//   编译时加 -DEVIDENCE_ALLOW_INJECT=1（或写进 build_opt.h）——
+//   它们会伪造 $ACK/$REC 帧，落到证据文件里就冒充"下位机回报"。
+// ============================================================================
+#ifndef EVIDENCE_ALLOW_INJECT
+#define EVIDENCE_ALLOW_INJECT 0
+#endif
+
 #include "esp_camera.h"
 #include "img_converters.h"          // fmt2rgb888：JPEG → RGB888
 #include "esp_heap_caps.h"
@@ -1661,6 +1672,9 @@ static const char *stsFaultName(unsigned f) {
 
 // 解析一行（不含 \r\n）。返回 1=合法 2=异或错 3=格式错
 static int stsParseLine(const char *line, bool injected) {
+#if !EVIDENCE_ALLOW_INJECT
+  if (injected) { Serial.printf("[sts] 注入已禁用（EVIDENCE_ALLOW_INJECT=0）：%s\n", line ? line : ""); return 0; }
+#endif
   if (!line || line[0] != '$') return 3;
   const char *star = strchr(line, '*');
   if (!star || star[1] == 0 || star[2] == 0) return 3;
@@ -1878,6 +1892,9 @@ static bool ackCmdFromToken(const char *t, int8_t *out) {
 // 解析一行 $ACK（不含 \r\n）。返回 1=合法 2=异或错 3=格式错
 // ★ 不论成败都先把**原文**塞进证据环（失败带 why），再决定要不要当回执用。
 static int ackParseLine(const char *line, bool injected) {
+#if !EVIDENCE_ALLOW_INJECT
+  if (injected) { Serial.printf("[ack] 注入已禁用（EVIDENCE_ALLOW_INJECT=0）：%s\n", line ? line : ""); return 0; }
+#endif
   const char *inj = injected ? "（注入）" : "";
   const uint16_t nb = (uint16_t)(strlen(line) + 2);
   g_ack.frames++;
@@ -2653,6 +2670,10 @@ static void recBlastTask(void *arg) {
 }
 
 static void recBlastBegin(int n, int skip, int badK, int dupN, int stallMs) {
+  if (!EVIDENCE_ALLOW_INJECT) {   // 比赛固件：不造任何假 ACK/REC
+    Serial.println("[台架] 注入已禁用（EVIDENCE_ALLOW_INJECT=0）");
+    return;
+  }
   if (g_recBlastBusy) { Serial.println("[rec] 台架：上一批还在灌，等它完"); return; }
   if (n <= 0 || n > REC_MAX) {
     Serial.printf("[rec] 台架：n 只认 1..%d\n", REC_MAX);
@@ -2676,6 +2697,9 @@ static void recBlastBegin(int n, int skip, int badK, int dupN, int stallMs) {
 // 5.1.2 上行行分发（stsTask 用；台架钩子也走这里，保证同一条路径）
 // =====================================================================
 static void stsDispatchLine(const char *line, bool injected) {
+#if !EVIDENCE_ALLOW_INJECT
+  if (injected) { Serial.printf("[sts] 注入已禁用（EVIDENCE_ALLOW_INJECT=0）：%s\n", line ? line : ""); return; }
+#endif
   if (!line || !line[0]) return;
   if (strncmp(line, "$CMD,", 5) == 0) return;      // 自己的下行帧（只在环回测试里会回来）
   // ---- §5.1.4 E8 执行日志：**没有 xor**，绝不能落到下面 $ACK 的异或分支 ----
@@ -2754,6 +2778,10 @@ static void ackBlastTask(void *arg) {
 }
 
 static void ackBlastBegin(int n) {
+  if (!EVIDENCE_ALLOW_INJECT) {   // 比赛固件：不造任何假 ACK/REC
+    Serial.println("[台架] 注入已禁用（EVIDENCE_ALLOW_INJECT=0）");
+    return;
+  }
   if (n <= 0 || n > 4000) { Serial.println("[ack] blast 只认 1..4000 条"); return; }
   Serial.printf("[ack] 台架：UART1 环回注入 %d 条 $ACK（30 B/条 → 约 %d B，115200 下约 %.1f s）\n",
                 n, n * 30, (double)(n * 30 * 10) / 115200.0);
@@ -2762,6 +2790,10 @@ static void ackBlastBegin(int n) {
 
 // 主循环直接把 n 行灌进证据环且**不抽**（故意把环撑满，证明"溢出可观测"）
 static void ackFillSync(int n) {
+  if (!EVIDENCE_ALLOW_INJECT) {   // 比赛固件：不造任何假 ACK/REC
+    Serial.println("[台架] 注入已禁用（EVIDENCE_ALLOW_INJECT=0）");
+    return;
+  }
   if (n <= 0 || n > 4000) { Serial.println("[ack] fillsync 只认 1..4000 条"); return; }
   char buf[ACK_RAW_MAX];
   const int before = (int)g_ack.drops;
@@ -6081,8 +6113,14 @@ void handleSerialCommand() {
     if (a.isEmpty() || a == "show") {
       simPrint();
     } else if (a == "on") {
+#if !EVIDENCE_ALLOW_INJECT
+      // 比赛固件：仿真台会按位姿伪造检测框 → 直接写进证据，必须禁
+      g_sim.on = false;
+      Serial.println("[sim] 仿真台已禁用（EVIDENCE_ALLOW_INJECT=0）—— 不产生假检测框");
+#else
       g_sim.on = true;
       simPrint();
+#endif
     } else if (a == "off") {
       g_sim.on = false;
       simPrint();
