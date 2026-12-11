@@ -44,7 +44,8 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = next((p for p in [Path(__file__).resolve()] + list(Path(__file__).resolve().parents)
+        if (p / "esp32").is_dir()), Path(__file__).resolve().parents[2])   # 项目根（向上找含 esp32 的那一层）
 sys.path.insert(0, str(ROOT / "tools"))
 from lit_blue_stats import BLUE_MASK, RED_MASK, biggest_blob, color_stats, imread  # noqa: E402
 
