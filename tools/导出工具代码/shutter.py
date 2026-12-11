@@ -205,6 +205,41 @@ class Board:
                 pass
         self.sp = None
 
+    def pulse_reset(self) -> None:
+        """USB CDC 写路径卡死时的硬恢复：DTR/RTS 脉冲让 ESP32-S3 复位。
+
+        为什么要这一步（实测 2026-12）：
+          这块板是 ESP32-S3 原生 USB CDC。只要写路径坏死一次（Windows 报
+          PermissionError 13 / '设备不识别此命令' / WinError 22），后面所有写都会
+          继续失败，单纯 close()+open() 救不回来 —— **必须让芯片复位重新枚举**。
+          DTR/RTS 脉冲等价于"拔插 USB 线"，但不用手去插。
+        """
+        self.close()
+        time.sleep(0.4)
+        sp = serial.Serial()
+        sp.port = self.port
+        sp.baudrate = self.baud
+        sp.timeout = 0.3
+        try:
+            sp.open()                      # 默认拉 DTR/RTS → 对 S3 相当于一次复位脉冲
+            try:
+                sp.dtr = False
+                sp.rts = True
+                time.sleep(0.15)
+                sp.rts = False
+                time.sleep(0.15)
+                sp.dtr = False
+            except Exception:
+                pass
+        finally:
+            try:
+                sp.close()
+            except Exception:
+                pass
+        time.sleep(1.2)                    # 等它重新枚举
+        self.ready = False
+        self.seen_ready = ""
+
     # ---- 读 ----
     def read_until_any(self, marks, timeout: float, collect: bool = True) -> tuple[bool, str]:
         """读到 marks 里任意一个出现为止；返回 (命中与否, 这段文本)。"""
@@ -942,11 +977,36 @@ class Worker(threading.Thread):
                   fs=self.fs, seen=self.board.seen_ready)
         return True
 
-    def _recover(self, why: str) -> None:
-        """超时/异常后的恢复：关掉重开，再等一次 ready。"""
-        self.post("link", ok=False, msg=f"{why} → 正在重连 {self.port}…")
-        self.board.close()
-        time.sleep(0.3)
+    @staticmethod
+    def _is_cdc_stuck(exc) -> bool:
+        """判断是不是"USB CDC 写路径卡死"这一类错误。
+
+        典型文本：PermissionError(13, '设备不识别此命令。', None, 22)
+                  SerialException('ClearCommError failed ... WinError 22')
+                  write failed: [WinError 22]
+        共同点：能打开、能读，**只有写失败**；单纯重开端口无效。
+        """
+        s = f"{type(exc).__name__} {exc}".lower()
+        keys = ("设备不识别此命令", "winerror 22", "没有该命令", "bad command",
+                "permissionerror", "access is denied", "拒绝访问")
+        return any(k in s for k in keys)
+
+    def _recover(self, why: str, exc=None) -> None:
+        """超时/异常后的恢复：普通错误关掉重开；CDC 卡死则先脉冲复位再重开。"""
+        stuck = exc is not None and self._is_cdc_stuck(exc)
+        if stuck:
+            self.post("link", ok=False,
+                      msg=f"{why}\n→ 判定为 USB CDC 写路径卡死：发 DTR/RTS 脉冲复位板子后重连…")
+            self._log("[recover] 检测到 CDC 写路径坏死（WinError 22 类），执行脉冲复位")
+            try:
+                self.board.pulse_reset()
+                self._log("[recover] 脉冲复位完成，等板子重新枚举后重连")
+            except Exception as e2:
+                self._log(f"[recover] 脉冲复位失败：{e2}（请拔插 USB 线，或用 esptool 复位）")
+        else:
+            self.post("link", ok=False, msg=f"{why} → 正在重连 {self.port}…")
+            self.board.close()
+            time.sleep(0.3)
         self._connect(RECONNECT_TIMEOUT)
 
     # ---- 一次完整快门 ----
@@ -1003,12 +1063,12 @@ class Worker(threading.Thread):
             self._log(f"FAIL {e}")
             self.post("shot", ok=False, msg=str(e), lines=e.lines)
             if "超时" in str(e) or "取图" in str(e) or "不完整" in str(e):
-                self._recover(f"快门失败：{e}")
+                self._recover(f"快门失败：{e}", e)
         except Exception as e:
             self._log(f"FAIL 内部错误 {e}")
             self.post("shot", ok=False, msg=f"内部错误：{e}",
                       lines=traceback.format_exc().splitlines())
-            self._recover(f"快门异常：{e}")
+            self._recover(f"快门异常：{e}", e)
 
     # ---- 清板子 LittleFS（删 /logs + /frames；破坏性，只由用户点确认后发）----
     def _do_clean(self) -> None:
