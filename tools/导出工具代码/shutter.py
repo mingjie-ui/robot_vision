@@ -205,6 +205,42 @@ class Board:
                 pass
         self.sp = None
 
+    @staticmethod
+    def _com_pnp_id(port: str) -> str:
+        """把 COM4 这类名字换成 PnP DeviceID（给 pnputil 用）。"""
+        ps = (
+            "Get-CimInstance Win32_PnPEntity | "
+            f"Where-Object {{ $_.Name -match '\\({port}\\)' }} | "
+            "Select-Object -First 1 -ExpandProperty DeviceID"
+        )
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                               capture_output=True, text=True, timeout=20)
+            return (r.stdout or "").strip().splitlines()[0].strip() if r.stdout.strip() else ""
+        except Exception:
+            return ""
+
+    def replug_usb(self) -> bool:
+        """让 Windows 重启这个 USB 设备（等价拔插线），再重开端口。
+
+        实测（2026-12）：ESP32-S3 的 USB CDC 收方向坏死时，脉冲复位只能救一部分；
+        用 pnputil 重启设备能确实恢复一次。需要管理员权限。
+        返回 True 表示执行过重启动作。
+        """
+        dev = self._com_pnp_id(self.port)
+        if not dev:
+            return False
+        self.close()
+        try:
+            subprocess.run(["pnputil", "/restart-device", dev],
+                           capture_output=True, text=True, timeout=60)
+        except Exception:
+            return False
+        time.sleep(4.0)          # 等它重新枚举
+        self.ready = False
+        self.seen_ready = ""
+        return True
+
     def pulse_reset(self) -> None:
         """USB CDC 写路径卡死时的硬恢复：DTR/RTS 脉冲让 ESP32-S3 复位。
 
@@ -988,7 +1024,8 @@ class Worker(threading.Thread):
         """
         s = f"{type(exc).__name__} {exc}".lower()
         keys = ("设备不识别此命令", "winerror 22", "没有该命令", "bad command",
-                "permissionerror", "access is denied", "拒绝访问")
+                "permissionerror", "access is denied", "拒绝访问",
+                "write timeout", "serialtimeout", "写入超时", "clearcommerror")
         return any(k in s for k in keys)
 
     def _recover(self, why: str, exc=None) -> None:
@@ -1002,7 +1039,13 @@ class Worker(threading.Thread):
                 self.board.pulse_reset()
                 self._log("[recover] 脉冲复位完成，等板子重新枚举后重连")
             except Exception as e2:
-                self._log(f"[recover] 脉冲复位失败：{e2}（请拔插 USB 线，或用 esptool 复位）")
+                self._log(f"[recover] 脉冲复位失败：{e2}")
+            # 复位救不回来时，再让 Windows 重启这个 USB 设备（等价拔插）
+            try:
+                if self.board.replug_usb():
+                    self._log("[recover] 已重启 USB 设备（pnputil），重新打开端口")
+            except Exception as e3:
+                self._log(f"[recover] 重启 USB 设备失败：{e3}（请手动拔插 USB 线）")
         else:
             self.post("link", ok=False, msg=f"{why} → 正在重连 {self.port}…")
             self.board.close()
