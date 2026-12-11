@@ -20,7 +20,19 @@
     4. 存到 D:\\robot_vision\\runs\\shots\\：
          shot_YYYYMMDD_HHMMSS.jpg   带框图
          shot_YYYYMMDD_HHMMSS.json  原始检测数据 + 模型 crc + 时间戳
-    5. 窗口里刷新显示（480×360）+ 检测结果表
+    5. 窗口里刷新显示（360×270）+ 检测结果表
+
+还有「导出指令文件」按钮（2026-12 加）
+--------------------------------------
+    板子把"发给下位机的指令流"写在证据根里：<evroot>/logs/cmd_%03d.jsonl
+    （10 Hz，每行 {"t":<本轮相对 ms>,"line":"$CMD,<seq>,<cmd>,<arg>"}），
+    同一轮的汇总在同目录 run_%03d.jsonl。点一下按钮 =
+        stat 拿 evroot → 从 run_001 往后探测轮次号（固件 stat 里没有轮次号字段）
+        → 复用现成的 Board.fetch_file() 下载 cmd_/run_（有 ack_/rec_ 也顺带）
+        → **原样字节**写到 runs\\cmd\\<YYYYMMDD_HHMMSS>_run<N>\\（文件名不变、不加后缀），
+          写完读回来比对字节数 + 逐行 json.loads（只校验，绝不改源文件）
+        → 另出一份派生的「导出摘要_runNNN.txt」（指令分布 / 时间轴 / 推理期间是否全 S）。
+    串口协议一个字没动：还是 Board.fetch_file() 那套 HEX 取文件。
 
 ⚠ 两个必须绕开的坑（见 README / docs）
 ------------------------------------
@@ -106,12 +118,36 @@ RE_MODEL = re.compile(r"\[model\] 来源=(\S+)\s+文件名=(\S+)\s+大小=(\d+) 
 RE_FS = re.compile(r"\[stat\] fs littlefs=(\d+)/(\d+) B \((\d+)%\)\s+"
                    r"sd=(\d+)/(\d+) MB\s+evroot=(\S+)")
 RE_BEGIN = re.compile(r"=== BEGIN (\S+) \((\d+) bytes\) ===")
+# cmd_*.jsonl 里每一行的 line 字段（固件 drainCmdEvidence() 写死的格式）：
+#   {"t":1234,"line":"$CMD,225,E,0"}
+RE_CMD_REC = re.compile(r"^\$CMD,(\d+),([A-Za-z]),(-?\d+)$")
 
 SHOT_TIMEOUT = 10.0        # 等 [s] END 的上限（任务书：10 s）
 FETCH_TIMEOUT = 25.0       # p 拉一张 4~10 KB 的图（hex 后 ~2 倍），115200 下够
 READY_TIMEOUT = 30.0       # 首次连上等 ready（模型从 SD 读 2.9 MB 要时间）
 RECONNECT_TIMEOUT = 12.0   # 断线重连等 ready
 RETRY_SLEEP = 3.0          # 连不上就定时重试
+
+# ---- 「导出指令文件」----
+# 板端证据文件名写死在这里（固件 evidenceBegin() / drainCmdEvidence() 那一套）：
+#   <evroot>/logs/cmd_%03d.jsonl  ← 发给 STM32 的指令流（10 Hz，本功能的主交付物）
+#   <evroot>/logs/run_%03d.jsonl  ← 每张照片一行（和 cmd 配合才看得懂）
+#   <evroot>/logs/ack_%03d.jsonl  ← STM32 回执（有就顺手带走）
+#   <evroot>/logs/rec_%03d.jsonl  ← 电控回传的 E8 执行记录（有就顺手带走）
+CMD_DIR = ROOT / "runs" / "cmd"     # 导出根：runs\cmd\<YYYYMMDD_HHMMSS>_run<N>\
+CMD_EVID_DIR = "logs"               # evroot 下面的证据目录名
+CMD_RUN_PROBE_MAX = 20              # 固件 stat 里没有轮次号 → 从 run_001 往后试，最多试到 20
+CMD_PROBE_TIMEOUT = 3.0             # 探测"这一轮在不在"（板子主循环可能正卡在 ~2 s 的推理里）
+CMD_MAIN_TIMEOUT = 60.0             # cmd_*.jsonl 几十 KB，hex 后 ×2，115200 下要留够
+CMD_OPT_TIMEOUT = 8.0               # ack_/rec_ 是附赠的，失败不报错
+
+# 没有串口时给用户看的话（需求原文，别改口径：这是已知的 USB CDC 卡死问题）
+NO_PORT_TIP = (
+    "没有可用的串口。请检查：\n"
+    "① USB 线是否插好、板子是否上电\n"
+    "② 是不是 USB CDC 卡死了 —— 用 esptool 烧一次就能恢复\n"
+    "   （已知问题：上次会话关闭后，主机→板子方向会永久卡死）"
+)
 
 
 class ShutterError(RuntimeError):
@@ -134,6 +170,9 @@ class Board:
         self.ready = False
         self.seen_ready = ""
         self.boot_lines: list[str] = []
+        # 最近一次 fetch_file 的结果摘要（板端 BEGIN 行里报的字节数 / 实际收到多少）。
+        # 「导出指令文件」用它做"本地字节数 == 板上字节数"的校验；拍照那条路径不看它。
+        self.last_fetch: dict = {}
 
     # ---- 开关 ----
     def open(self) -> None:
@@ -424,6 +463,8 @@ class Board:
                     why.append(f"尾不是 FFD9（是 {blob[-2:].hex()}），图被截断")
             if expect and len(blob) != expect:
                 why.append(f"长度 {len(blob)}/{expect} B")
+            self.last_fetch = {"path": path, "expect": expect, "bytes": len(blob),
+                               "ok": not why}
             if not why:
                 return blob
             last_err = f"{path} 取图失败（第 {attempt}/{tries} 次）：" + "；".join(why)
@@ -513,6 +554,292 @@ def save_ui_cfg(cfg: dict) -> None:
 
 
 # =====================================================================
+# 2.5 导出板子上的指令文件（cmd_*.jsonl 等）—— 只读解析 + 原样落盘
+# =====================================================================
+# 铁律：**源文件必须逐字节原样**。fetch_file() 拿回来的是 bytes，这里直接
+# write_bytes() 落盘，一行都不解包重写、不加注释、不改换行。所有解析/统计
+# 都只读内存里的 bytes（或者写完后 read_bytes() 再读一遍），绝不回写源文件。
+# 统计结果写**另一个**派生文件（导出摘要_runNNN.txt），和源文件并排放。
+# =====================================================================
+
+def list_serial_ports() -> list:
+    """当前系统能看到的串口。没板子 / USB CDC 卡死时就是空列表。"""
+    try:
+        from serial.tools import list_ports
+        return sorted(list_ports.comports(), key=lambda p: p.device)
+    except Exception:
+        return []
+
+
+def port_names(ports=None) -> list[str]:
+    return [p.device for p in (list_serial_ports() if ports is None else ports)]
+
+
+def norm_evroot(v) -> str:
+    """把 [stat] fs 里的 evroot 归一成能拼路径的前缀。
+
+    固件实际打印的是 "/sdcard" 或 "LittleFS"（见 zone2_nav.ino 的 [stat] fs 行）：
+        /sdcard  → 证据在卡上，路径要带 /sdcard 前缀
+        LittleFS → 证据在内部文件系统，路径就是 /logs/...
+    老文档里可能写 "/littlefs"，这里一并当内部根（否则路径会变成 /littlefs/logs/...）。
+    """
+    v = str(v or "").strip()
+    if not v or v.lower() == "littlefs" or v == "/littlefs":
+        return ""
+    return v.rstrip("/")
+
+
+def ev_path(evroot: str, kind: str, run: int) -> str:
+    """板端证据文件的完整路径（p 命令直接吃这个）。"""
+    return f"{evroot}/{CMD_EVID_DIR}/{kind}_{run:03d}.jsonl"
+
+
+def _as_int(v, default=None):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_jsonl(blob: bytes) -> tuple[list[dict], int]:
+    """把 *_jsonl 的原始字节读成 dict 列表（**只读**）。返回 (记录, 坏行数)。"""
+    recs: list[dict] = []
+    bad = 0
+    for raw in blob.decode("utf-8", "replace").splitlines():
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except Exception:
+            bad += 1
+            continue
+        if isinstance(obj, dict):
+            recs.append(obj)
+        else:
+            bad += 1
+    return recs, bad
+
+
+def cmd_records(blob: bytes) -> tuple[list[dict], int]:
+    """cmd_*.jsonl → [{t,seq,cmd,arg,line}]（顺序不动；t 是本轮开始的相对毫秒）。"""
+    recs, bad = parse_jsonl(blob)
+    out: list[dict] = []
+    for r in recs:
+        line = str(r.get("line") or "").strip()
+        m = RE_CMD_REC.match(line)
+        t = _as_int(r.get("t"))
+        if not m or t is None:
+            bad += 1
+            continue
+        out.append({"t": t, "seq": int(m.group(1)), "cmd": m.group(2).upper(),
+                    "arg": int(m.group(3)), "line": line})
+    return out, bad
+
+
+CMD_ORDER = ("F", "L", "R", "S", "B", "E")
+
+
+def cmd_distribution(cmds: list[dict]) -> list[tuple[str, int]]:
+    """按固定顺序 F L R S B E 统计（答辩时一眼能对上协议 §2 的命令表）。"""
+    from collections import Counter
+    c = Counter(x["cmd"] for x in cmds)
+    order = [k for k in CMD_ORDER if k in c]
+    order += [k for k in sorted(c) if k not in CMD_ORDER]
+    return [(k, c[k]) for k in order]
+
+
+def dist_text(dist) -> str:
+    return "  ".join(f"{k}={n}" for k, n in dist)
+
+
+def cmd_span(cmds: list[dict]) -> tuple[int, int]:
+    if not cmds:
+        return 0, 0
+    ts = [c["t"] for c in cmds]
+    return min(ts), max(ts)
+
+
+def cmd_timeline(cmds: list[dict], max_buckets: int = 60) -> list[str]:
+    """每 1 秒一档：`  0s  S,0 ×6`（同一档里按 (cmd,arg) 聚合，保持首次出现顺序）。"""
+    from collections import Counter
+    buckets: dict[int, list[tuple[str, int]]] = {}
+    for c in cmds:
+        sec = max(0, c["t"]) // 1000
+        buckets.setdefault(sec, []).append((c["cmd"], c["arg"]))
+    secs = sorted(buckets)
+    if len(secs) > max_buckets:                       # 一轮 60 s，正常不会触发
+        head, tail = secs[:40], secs[-10:]
+        shown: list[int | None] = head + [None] + tail
+    else:
+        shown = list(secs)
+    lines: list[str] = []
+    for sec in shown:
+        if sec is None:
+            lines.append(f"  …（省略 {len(secs) - 50} 档）")
+            continue
+        cnt = Counter(buckets[sec])
+        parts = [f"{k[0]},{k[1]} ×{v}" for k, v in cnt.items()]
+        lines.append(f"  {sec}s  " + "  ".join(parts))
+    return lines
+
+
+def infer_windows(run_recs: list[dict]) -> tuple[list[tuple[int, int]], str]:
+    """从 run_*.jsonl 还原**推理窗口**（规则要的"静止证据"时间段）。
+
+    固件的时序：planStep 进 S_INFER → planInferOnce()（阻塞 ~1.9 s）→ 结束时
+    planLogJson("shot") 写一行 `{"t":<本轮相对毫秒>,"phase":"S_INFER",...,"ims":<推理 ms>}`。
+    所以这一行的 t 是"推理刚结束"，ims 是推理耗时 → 窗口 ≈ [t-ims, t]。
+    这段里 10 Hz 任务只可能发 S（g_motionArmed 在 S_INFER 一定是 0）。
+    """
+    wins: list[tuple[int, int]] = []
+    for r in run_recs:
+        if str(r.get("phase") or "") != "S_INFER":
+            continue
+        t = _as_int(r.get("t"))
+        if t is None:
+            continue
+        ims = _as_int(r.get("ims")) or 0
+        wins.append((max(0, t - ims) if ims > 0 else max(0, t - 2200), t))
+    wins.sort()
+    merged: list[tuple[int, int]] = []
+    for a, b in wins:
+        if merged and a <= merged[-1][1] + 150:       # 相邻两段贴一起就合并
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged, ("run_*.jsonl 的 S_INFER 行" if merged else "")
+
+
+def longest_s_block(cmds: list[dict], min_len: int = 5,
+                    max_gap_ms: int = 400) -> tuple[int, int] | None:
+    """兜底：cmd 里最长的一段连续 S（10 Hz，间隔 ~100 ms；>400 ms 算断了）。"""
+    best: list[dict] | None = None
+    cur: list[dict] = []
+    for c in cmds:
+        if c["cmd"] != "S":
+            cur = []
+            continue
+        if cur and c["t"] - cur[-1]["t"] > max_gap_ms:
+            cur = []
+        cur.append(c)
+        if len(cur) >= min_len and (best is None or len(cur) > len(best)):
+            best = list(cur)
+    return (best[0]["t"], best[-1]["t"]) if best else None
+
+
+def check_static(cmds: list[dict], run_recs: list[dict]) -> dict:
+    """「S_INFER 期间是否全是 S？」—— 规则要的静止证据，必须算。
+
+    返回 {ok: True/False/None, text, windows, n_inside, n_bad, src}
+    """
+    wins, src = infer_windows(run_recs)
+    if not wins:
+        blk = longest_s_block(cmds)
+        if blk:
+            wins, src = [blk], "cmd 里最长的一段连续 S（run 里没有 S_INFER 行）"
+    seg = "、".join(f"{a / 1000:.1f}~{b / 1000:.1f}s" for a, b in wins[:4])
+    if len(wins) > 4:
+        seg += "…"
+    if not wins:
+        return {"ok": None, "windows": [], "n_inside": 0, "n_bad": 0, "src": "",
+                "text": "无法判定（run 里没有 S_INFER 行，cmd 里也没有 ≥5 条的连续 S 段）"}
+    inside = [c for c in cmds if any(a <= c["t"] <= b for a, b in wins)]
+    bad = [c for c in inside if c["cmd"] != "S"]
+    if not inside:
+        return {"ok": None, "windows": wins, "n_inside": 0, "n_bad": 0, "src": src,
+                "text": f"无法判定（{seg} 的 S_INFER 窗口里一条 cmd 都没有，证据缺失）"}
+    if not bad:
+        return {"ok": True, "windows": wins, "n_inside": len(inside), "n_bad": 0, "src": src,
+                "text": f"是（{src}：{seg}；窗口内 {len(inside)} 条全为 S）"}
+    ex = "；".join(f"{c['t'] / 1000:.2f}s {c['cmd']},{c['arg']}" for c in bad[:3])
+    return {"ok": False, "windows": wins, "n_inside": len(inside), "n_bad": len(bad), "src": src,
+            "text": f"否（{seg} 窗口内 {len(inside)} 条里有 {len(bad)} 条不是 S：{ex}）"}
+
+
+def new_export_dir(run_no: int) -> Path:
+    """runs\\cmd\\<YYYYMMDD_HHMMSS>_run<N>\\（同一秒导两次也不会互相覆盖）。"""
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    p = CMD_DIR / f"{stamp}_run{run_no}"
+    n = 1
+    while p.exists():
+        n += 1
+        p = CMD_DIR / f"{stamp}_run{run_no}_{n}"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def rel_to_root(p: Path) -> str:
+    try:
+        return str(Path(p).resolve().relative_to(ROOT))
+    except Exception:
+        return str(p)
+
+
+def jsonl_file_check(path: Path) -> tuple[int, int]:
+    """落盘后再读一遍：每行能不能 json.loads（**只读**，验完就丢）。返回 (好行, 坏行)。"""
+    ok = bad = 0
+    for raw in path.read_bytes().splitlines():
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            json.loads(s)
+            ok += 1
+        except Exception:
+            bad += 1
+    return ok, bad
+
+
+def make_summary_text(run_no: int, cmd_blob: bytes, run_blob: bytes,
+                      ack_blob: bytes | None = None,
+                      rec_blob: bytes | None = None) -> tuple[str, dict]:
+    """生成**派生**的说明文本（给人看的），源文件一个字节都不碰。"""
+    cmds, bad_cmd = cmd_records(cmd_blob)
+    runs, bad_run = parse_jsonl(run_blob)
+    t0, t1 = cmd_span(cmds)
+    dist = cmd_distribution(cmds)
+    st = check_static(cmds, runs)
+
+    out: list[str] = []
+    out.append(f"# 轮次 {run_no} 的说明（派生文件：只读上面的 cmd_{run_no:03d}.jsonl / "
+               f"run_{run_no:03d}.jsonl 算出来，源文件逐字节未改）")
+    out.append("")
+    out.append(f"轮次 {run_no}  共 {len(cmds):,} 条  跨度 {t0:,}~{t1:,} ms")
+    out.append(f"指令分布：{dist_text(dist)}")
+    out.append("时间轴（每 1 秒一档）：")
+    out.extend(cmd_timeline(cmds))
+    out.append(f"最后一帧：{cmds[-1]['line']}" if cmds else "最后一帧：（没有指令）")
+    out.append(f"结论：S_INFER 期间是否全是 S？→ {st['text']}")
+    if bad_cmd or bad_run:
+        out.append(f"（提示：解析时 cmd 有 {bad_cmd} 行、run 有 {bad_run} 行不是合法 JSON，"
+                   f"源文件未改，原样保留）")
+
+    out.append("")
+    out.append(f"—— 附：run_{run_no:03d}.jsonl（每张照片一行，共 {len(runs)} 行）——")
+    for i, r in enumerate(runs, 1):
+        out.append(
+            f"  #{i} t={r.get('t')}ms phase={r.get('phase')} cmd={r.get('cmd')},"
+            f"{r.get('arg')} n={r.get('n')} cls={r.get('cls')} conf={r.get('conf')}"
+            f" yest={r.get('yest')} aligned={r.get('aligned')} reason={r.get('reason')}")
+    if ack_blob:
+        ack, bad_ack = parse_jsonl(ack_blob)
+        out.append("")
+        out.append(f"—— 附：ack_{run_no:03d}.jsonl（STM32 回执，共 {len(ack)} 条，坏行 {bad_ack}）——")
+        for r in ack[-5:]:
+            out.append("  " + json.dumps(r, ensure_ascii=False)[:160])
+    if rec_blob:
+        rec, bad_rec = parse_jsonl(rec_blob)
+        out.append("")
+        out.append(f"—— 附：rec_{run_no:03d}.jsonl（E8 执行记录，共 {len(rec)} 条，坏行 {bad_rec}）——")
+        for r in rec[-5:]:
+            out.append("  " + json.dumps(r, ensure_ascii=False)[:160])
+    info = {"n_cmd": len(cmds), "t0": t0, "t1": t1, "dist": dist, "static": st,
+            "bad_cmd": bad_cmd, "bad_run": bad_run, "n_run": len(runs)}
+    return "\n".join(out) + "\n", info
+
+
+# =====================================================================
 # 3. Worker 线程（独占串口）
 # =====================================================================
 class Worker(threading.Thread):
@@ -534,6 +861,7 @@ class Worker(threading.Thread):
         self.model: dict = {}
         self.fs: dict = {}
         self.shots = 0
+        self.last_fail = ""             # 最近一次连接失败的原因（要能说清"为什么连不上"）
 
     # ---- 给 UI 用的投递口 ----
     def submit_shot(self, out_dir: Path | None = None) -> None:
@@ -542,6 +870,10 @@ class Worker(threading.Thread):
 
     def submit_clean(self) -> None:
         self.jobs.put({"kind": "clean"})
+
+    def submit_export_cmd(self) -> None:
+        """投一个「导出指令文件」任务（板子没就绪时先排队，连上后自动跑）。"""
+        self.jobs.put({"kind": "cmd_export"})
 
     def post(self, kind: str, **kw) -> None:
         self.ui_q.put(dict(kind=kind, **kw))
@@ -560,17 +892,46 @@ class Worker(threading.Thread):
 
     # ---- 连接（含定时重试）----
     def _connect(self, timeout: float) -> bool:
+        """连板子。失败时说清是**哪一种**失败（没串口 / 被占用 / 没回 ready）。"""
         self.link_evt.clear()
+        self.last_fail = ""
+
+        # ① 先看系统里到底有没有串口。没有 = 板子没插/没上电/USB CDC 卡死，
+        #    这时连 open 都不用试（省 30 s，也不会在状态栏说一句没用的"连接失败"）。
+        ports = list_serial_ports()
+        names = port_names(ports)
+        if not ports:
+            self.last_fail = "没检测到串口（板子未连接/USB CDC 卡死）"
+            self.post("link", ok=False, msg=self.last_fail, reason="no_port")
+            return False
+        if self.port not in names:
+            self.last_fail = f"没有 {self.port}（现有串口：{', '.join(names)}）"
+            self.post("link", ok=False, msg=self.last_fail, reason="no_port")
+            return False
+
+        # ② 有串口，打开。失败 = 被别的程序占用 / 驱动异常
         try:
             self.board.open()
         except Exception as e:                              # 占用 / 不存在 / 权限
-            self.post("link", ok=False, msg=f"打不开 {self.port}：{e}")
+            err = str(e)
+            low = err.lower()
+            if any(k in low for k in ("拒绝访问", "access is denied", "permissionerror",
+                                      "being used", "占用", "cannot open port")):
+                self.last_fail = f"{self.port} 被其他程序占用（关掉占用它的窗口/程序再试）"
+            elif any(k in low for k in ("filenotfound", "找不到", "cannot find",
+                                        "does not exist", "no such file")):
+                self.last_fail = f"{self.port} 不存在（刚拔掉？U 口换号了？）"
+            else:
+                self.last_fail = f"打不开 {self.port}：{err}"
+            self.post("link", ok=False, msg=self.last_fail, reason="busy")
             return False
+
+        # ③ 打开了，但板子不说话
         hit = self.board.wait_ready(timeout)
         if not hit:
-            self.post("link", ok=False,
-                      msg=f"{self.port} 已打开，但 {timeout:.0f}s 内没看到 "
-                          f"[infer] yolo ready —— 按铁律这时**不许写串口**，稍后重试")
+            self.last_fail = (f"{self.port} 已打开但板子没回 ready"
+                              f"（{timeout:.0f}s 内没看到 [infer] yolo ready）")
+            self.post("link", ok=False, msg=self.last_fail, reason="no_ready")
             self.board.close()
             return False
         self.model = self.board.model_info()
@@ -660,6 +1021,151 @@ class Worker(threading.Thread):
             self._log(f"CLEAN FAIL {e}")
             self.post("clean", ok=False, msg=str(e))
 
+    # ---- 导出板子上的指令文件（cmd_*.jsonl 等；**原样字节**落盘）----
+    def _probe_run(self, evroot: str, lines: list[str]) -> tuple[int, bytes, int, str]:
+        """固件 stat 里**没有**轮次号 → 从 run_001 往后试 fetch_file，直到第一次失败。
+
+        返回 (最大轮次, run 文件字节, 板端报的字节数, 第一个不存在的文件名)。最多试 20 轮。
+        文件不存在时板子立刻回 `[cmd] 打不开 ...`，fetch_file 会空等到 timeout 再抛
+        ShutterError —— 所以探测用短 timeout + tries=1。
+        """
+        last: tuple[int, bytes, int] | None = None
+        tried: list[str] = []
+        miss = ""
+        n = 0
+        for n in range(1, CMD_RUN_PROBE_MAX + 1):
+            path = ev_path(evroot, "run", n)
+            try:
+                blob = self.board.fetch_file(path, timeout=CMD_PROBE_TIMEOUT, tries=1)
+            except ShutterError:
+                tried.append(f"run_{n:03d}✗")
+                miss = f"run_{n:03d}"
+                break
+            expect = int((self.board.last_fetch or {}).get("expect") or 0)
+            tried.append(f"run_{n:03d}✓")
+            last = (n, blob, expect)
+        text = " ".join(tried)
+        lines.append(f"[cmd] 探测轮次：{text}")
+        if last is None:
+            raise ShutterError(
+                "板子上没有读得到 run_*.jsonl（还没跑过一轮？刚被「清理板子空间」删了？"
+                "板子正在跑这一轮时文件可能还被占着，等它跑完再点一次）")
+        return last[0], last[1], last[2], miss
+
+    def _do_export_cmd(self) -> None:
+        """把板子 SD/LittleFS 上的 cmd_*.jsonl / run_*.jsonl 等**原样**导回 PC。
+
+        流程：stat（拿 evroot）→ 探测轮次 → fetch_file 下载 → write_bytes 落盘
+              → 读回来比对字节数 + 逐行 json.loads（只校验，不改文件）
+              → 派生一份「导出摘要_runNNN.txt」（另起文件名，绝不碰源文件）
+        """
+        lines: list[str] = []
+        try:
+            if not self.board.ready:
+                raise ShutterError("串口还没就绪（等 [infer] yolo ready）")
+
+            # 1) stat → 证据根（/sdcard 或内部 LittleFS）
+            self.post("cmd", done=False, msg="[cmd] 读 stat（拿证据根 evroot）…")
+            fs = self.board.fs_info()
+            evroot = norm_evroot(fs.get("evroot", ""))
+            lines.append(f"[cmd] 证据根 evroot={evroot or '/'}"
+                         f"（stat 报 {fs.get('evroot') or '未知'}）")
+
+            # 2) 轮次号：stat 里没有 → 探测法
+            run_n, run_blob, run_expect, miss = self._probe_run(evroot, lines)
+            lines.append(f"[cmd] 当前最大轮次 run {run_n}" +
+                         (f"（{miss} 不存在，探测停止）" if miss else "（探测试满 "
+                          f"{CMD_RUN_PROBE_MAX} 轮仍未失败）"))
+
+            # 3) 主文件：cmd_*.jsonl（这条才是"给下位机的指令文件"）
+            self.post("cmd", done=False,
+                      msg=f"[cmd] 下载 cmd_{run_n:03d}.jsonl / run_{run_n:03d}.jsonl …")
+            cmd_blob = self.board.fetch_file(ev_path(evroot, "cmd", run_n),
+                                             timeout=CMD_MAIN_TIMEOUT, tries=2)
+            cmd_expect = int((self.board.last_fetch or {}).get("expect") or 0)
+            got: list[tuple[str, bytes, int]] = [
+                (f"cmd_{run_n:03d}.jsonl", cmd_blob, cmd_expect),
+                (f"run_{run_n:03d}.jsonl", run_blob, run_expect),
+            ]
+
+            # 4) 附赠：ack_/rec_（有就带走，没有不报错）
+            opt: list[tuple[str, bytes]] = []
+            for kind in ("ack", "rec"):
+                try:
+                    b = self.board.fetch_file(ev_path(evroot, kind, run_n),
+                                              timeout=CMD_OPT_TIMEOUT, tries=1)
+                except Exception:
+                    continue                    # 本批不要求，失败就跳过
+                got.append((f"{kind}_{run_n:03d}.jsonl", b,
+                            int((self.board.last_fetch or {}).get("expect") or 0)))
+                opt.append((kind, b))
+
+            # 5) 原样落盘 + 回读校验（write_bytes 不做任何换行/编码转换）
+            out_dir = new_export_dir(run_n)
+            written: list[dict] = []
+            for name, blob, expect in got:
+                p = out_dir / name
+                p.write_bytes(blob)             # ★ 一个字节都不改
+                back = p.read_bytes()
+                if back != blob:
+                    raise ShutterError(f"{name} 落盘后读回来内容不一致"
+                                       f"（{len(back)} B vs {len(blob)} B）")
+                if expect and len(blob) != expect:
+                    raise ShutterError(f"{name} 字节数和板端报的不一致"
+                                       f"（本地 {len(blob)}，板端 {expect}）")
+                n_lines = len(blob.splitlines())
+                ok_json, bad_json = (jsonl_file_check(p) if name.endswith(".jsonl") else (0, 0))
+                written.append({"name": name, "bytes": len(blob), "expect": expect,
+                                "lines": n_lines, "ok_json": ok_json, "bad_json": bad_json})
+                self._log(f"CMDEXPORT {name} {len(blob)}B expect={expect} lines={n_lines} "
+                          f"dir={rel_to_root(out_dir)}")
+
+            # 6) 派生摘要（可选附加物：独立文件名，绝不覆盖/改写源文件）
+            summary_name = ""
+            info: dict = {}
+            try:
+                ack_blob = next((b for k, b in opt if k == "ack"), None)
+                rec_blob = next((b for k, b in opt if k == "rec"), None)
+                text, info = make_summary_text(run_n, cmd_blob, run_blob, ack_blob, rec_blob)
+                sp = out_dir / f"导出摘要_run{run_n:03d}.txt"
+                sp.write_text(text, encoding="utf-8")
+                summary_name = sp.name
+            except Exception as e:              # 摘要失败不影响源文件导出
+                lines.append(f"[cmd] 摘要生成失败（源文件已导出，不受影响）：{e}")
+
+            # 7) 日志摘要
+            rel = rel_to_root(out_dir)
+            lines.append(f"[cmd] run {run_n}  已导出 {len(written)} 个文件 -> {rel}")
+            for w in written:
+                chk = (f"板端 {w['expect']:,} B，逐字节一致" if w["expect"]
+                       else "板端未报大小，已回读逐字节一致")
+                lines.append(f"[cmd]   {w['name']:<17s} {w['bytes']:>8,} 字节"
+                             f" {w['lines']:>6,} 行  （{chk}）")
+            n_bad_json = sum(w["bad_json"] for w in written)
+            n_ok_json = sum(w["ok_json"] for w in written)
+            lines.append(f"[cmd] 校验: {len(written)}/{len(written)} 个文件回读一致；"
+                         f"json.loads 通过 {n_ok_json:,} 行"
+                         + (f"，坏行 {n_bad_json}（源文件没动，可能是板子在写）"
+                            if n_bad_json else ""))
+            if info:
+                dist = dist_text(info["dist"])
+                lines.append(f"[cmd] 指令分布: {dist}   （共 {info['n_cmd']:,} 条）")
+                lines.append(f"[cmd] 时间跨度: {info['t0']:,} ~ {info['t1']:,} ms")
+                lines.append(f"[cmd] 推理期间: {info['static']['text']}")
+            if summary_name:
+                lines.append(f"[cmd] 摘要（派生文件，源文件未改）: {summary_name}")
+            lines.append(f"[cmd] 目录: {out_dir}")
+
+            self.post("cmd", done=True, ok=True, lines=lines, dir=str(out_dir), run=run_n)
+        except ShutterError as e:
+            self._log(f"CMDEXPORT FAIL {e}")
+            lines.append(f"[cmd] 导出失败：{e}")
+            self.post("cmd", done=True, ok=False, msg=str(e), lines=lines)
+        except Exception as e:
+            self._log(f"CMDEXPORT FAIL 内部错误 {e}")
+            lines.append(f"[cmd] 导出失败（内部错误）：{e}")
+            self.post("cmd", done=True, ok=False, msg=f"内部错误：{e}", lines=lines)
+
     # ---- 线程主体 ----
     def run(self) -> None:
         attempt = 0
@@ -668,7 +1174,10 @@ class Worker(threading.Thread):
                 attempt += 1
                 self.post("link", ok=False, msg=f"正在连接 {self.port}…（第 {attempt} 次）")
                 if not self._connect(READY_TIMEOUT):
-                    self.post("link", ok=False, msg=f"连接失败，{RETRY_SLEEP:.0f}s 后重试")
+                    # 失败原因跟着"3s 后重试"一起报，别只说一句连接失败
+                    self.post("link", ok=False,
+                              msg=f"连接失败，{RETRY_SLEEP:.0f}s 后重试",
+                              detail=self.last_fail)
                     for _ in range(int(RETRY_SLEEP * 10)):
                         if self.stop_evt.is_set():
                             return
@@ -683,6 +1192,8 @@ class Worker(threading.Thread):
                 self._do_shot(job)
             elif job.get("kind") == "clean":
                 self._do_clean()
+            elif job.get("kind") == "cmd_export":
+                self._do_export_cmd()
         self.board.close()
 
 
@@ -690,7 +1201,10 @@ class Worker(threading.Thread):
 # 4. tkinter 界面
 # =====================================================================
 class App:
-    IMG_W, IMG_H = 480, 360
+    # 预览框 360×270（板端 320×240 的 1.125 倍，还是 4:3 不变形）。
+    # 从 480×360 缩下来是**为了给下面的「导出日志」腾地方**：窗口本来就顶到屏幕下沿
+    # （本机工作区只有 827 逻辑高），再往上加东西就会把状态栏挤到任务栏底下去。
+    IMG_W, IMG_H = 360, 270
 
     def __init__(self, root, port: str, out_dir: Path, echo=print):
         import tkinter as tk
@@ -704,11 +1218,14 @@ class App:
         self.busy = False
         self.last_png = None            # 防止 PhotoImage 被 GC
         self.ready = False
+        self.export_queued = False      # 「导出指令文件」是否已排队（板子没 ready 时）
 
         root.title("区域二 快门")
         # 固定位置贴着屏幕左上：这台机器是 125% 缩放，768 逻辑高 ≈ 990 物理像素，
         # 从 y=0 开始放才不会把最下面那两行状态栏顶出屏幕（截窗口图时要能看全）。
-        root.geometry("560x768+190+0")
+        # 786 是加了「导出日志」之后的高度：本机工作区只有 827 逻辑高（1080 物理屏，任务栏
+        # 占 37），786 + 标题栏 ≈ 824，刚好卡在 827 里面。再高就把状态栏顶到任务栏底下了。
+        root.geometry("560x786+190+0")
         root.minsize(540, 700)
 
         # ---- 状态栏先 pack（side=bottom）→ 永远留出位置，不会被上面的图挤掉 ----
@@ -746,7 +1263,7 @@ class App:
                              justify="left", wraplength=520)
         self.hint.pack(fill="x", padx=12)
 
-        # ---- 最近一张图（固定 480×360 的画面框；用 pack_propagate(False) 锁死尺寸，
+        # ---- 最近一张图（固定 400×300 的画面框；用 pack_propagate(False) 锁死尺寸，
         #      绝不能靠 Label 的 width/height —— 那单位是**字符**，没图时会把窗口撑爆）----
         box = ttk.LabelFrame(root, text=" 最近一张（带框）", padding=6)
         box.pack(fill="none", expand=False, padx=12, pady=(6, 4))
@@ -767,9 +1284,30 @@ class App:
                                    font=("Microsoft YaHei UI", 8), takefocus=0,
                                    state="disabled", command=self.on_clean)
         self.clean_btn.pack(side="right")
+        # 导出指令文件：放在「清理板子空间」左边。
+        # ★ 故意**不随连接状态置灰**：没板子的时候点它要能弹出"没有可用的串口"那段提示，
+        #   而不是变成个点了没反应的死按钮（见 on_export / NO_PORT_TIP）。
+        self.export_btn = tk.Button(tools_row, text="导出指令文件", font=("Microsoft YaHei UI", 8),
+                                    takefocus=0, command=self.on_export)
+        self.export_btn.pack(side="right", padx=(0, 4))
         self.st_fs = tk.Label(tools_row, text="板子存储：—", font=("Microsoft YaHei UI", 8),
                               fg="#6b7280", anchor="w")
         self.st_fs.pack(side="left")
+
+        # ---- 导出日志（界面下方的日志区）----
+        # 位置：工具行上面、存图文件夹行下面（都是 side="bottom"，打包早的在更下面）。
+        # 5 行字高 ≈ 84 px；摘要一行 6~8 条，多了可以滚。
+        logf = ttk.LabelFrame(root, text=" 导出日志", padding=(6, 2))
+        logf.pack(fill="x", side="bottom", padx=12, pady=(2, 2))
+        self.log_text = tk.Text(logf, height=5, font=("Microsoft YaHei UI", 8), wrap="word",
+                                bg="#0b0f14", fg="#d1d5db", insertbackground="#d1d5db",
+                                relief="flat", padx=4, pady=2, state="disabled")
+        log_sb = ttk.Scrollbar(logf, orient="vertical", command=self.log_text.yview)
+        self.log_text.configure(yscrollcommand=log_sb.set)
+        log_sb.pack(side="right", fill="y")
+        self.log_text.pack(side="left", fill="both", expand=True)
+        self.log("[cmd] 日志区：点「导出指令文件」后，板子上的 cmd_*.jsonl / run_*.jsonl "
+                 "会原样导到 runs\\cmd\\…，摘要 / 字节校验 / 失败原因都打在这里。")
 
         # ---- 存图文件夹（可选择）+ 打开 ----
         # 同样必须在表格之前 pack（side="bottom"），否则会被 expand 的表格挤没。
@@ -846,6 +1384,7 @@ class App:
         self.busy = True
         self.btn.config(state="disabled", text="拍照中…")
         self.clean_btn.config(state="disabled")
+        self.export_btn.config(state="disabled")
         self.hint.config(text="已发 s，等板子拍 + 跑 YOLO…（正常 3~6 s）", fg="#b45309")
         self.worker.submit_shot(self.out_dir)     # 目录随任务走：改目录不影响在飞的那张
 
@@ -865,8 +1404,69 @@ class App:
         self.busy = True
         self.btn.config(state="disabled")
         self.clean_btn.config(state="disabled")
+        self.export_btn.config(state="disabled")
         self.hint.config(text="正在清板子 LittleFS…", fg="#b45309")
         self.worker.submit_clean()
+
+    # ---- 日志区 ----
+    def log(self, lines) -> None:
+        """往界面下方的日志区追加几行（只在 UI 线程里调）。"""
+        if isinstance(lines, str):
+            lines = [lines]
+        lines = [ln for ln in (lines or []) if str(ln).strip()]
+        if not lines:
+            return
+        t = self.log_text
+        t.config(state="normal")
+        for ln in lines:
+            t.insert("end", str(ln).rstrip("\n") + "\n")
+        t.see("end")                       # 永远滚到最新一行
+        t.config(state="disabled")
+
+    def show_no_port_tip(self) -> None:
+        """一个串口都没有时点「导出指令文件」→ 弹提示（不抛栈、不卡 UI）。"""
+        from tkinter import messagebox
+        self.log(["[cmd] " + s if i == 0 else "[cmd]   " + s
+                  for i, s in enumerate(NO_PORT_TIP.splitlines())])
+        self.hint.config(text="没有可用的串口 —— 检查 USB 线 / 板子是否上电 / USB CDC 是否卡死",
+                         fg="#b91c1c")
+        messagebox.showwarning("导出指令文件", NO_PORT_TIP)
+
+    def on_export(self) -> None:
+        """「导出指令文件」：把板子上的 cmd_*.jsonl / run_*.jsonl 原样导回 PC。
+
+        串口状态的三种情况分开处理：
+          ① 一个串口都没有 → 弹 NO_PORT_TIP（已知的 USB CDC 卡死问题，要求写清楚）
+          ② 有串口但板子还没 ready → 任务先排队，连上后 Worker 自动跑
+          ③ 已就绪 → 立刻投任务
+        """
+        if self.busy:
+            return
+        ports = list_serial_ports()
+        if not ports:
+            self.show_no_port_tip()
+            return
+        if not self.ready:
+            if self.export_queued:
+                self.hint.config(text="导出任务已经排着了，等板子 ready 就会自动跑",
+                                 fg="#b45309")
+                return
+            names = "、".join(port_names(ports))
+            self.export_queued = True
+            self.log(f"[cmd] 检测到串口 {names}，但板子还没就绪：导出任务已排队，"
+                     f"连上后自动执行。")
+            self.hint.config(text=f"检测到串口 {names}，但板子还没回 ready："
+                                  f"导出任务已排队，连上后自动执行", fg="#b45309")
+            self.worker.submit_export_cmd()
+            return
+        self.busy = True
+        self.btn.config(state="disabled")
+        self.clean_btn.config(state="disabled")
+        self.export_btn.config(state="disabled")
+        self.hint.config(text="正在从板子导出指令文件…（读 stat → 探测轮次 → 下载 → 校验）",
+                         fg="#b45309")
+        self.log(f"[cmd] 开始导出（{self.worker.port}）…")
+        self.worker.submit_export_cmd()
 
     # ---- 轮询 UI 队列（只在 UI 线程里更新控件）----
     def poll(self) -> None:
@@ -896,6 +1496,7 @@ class App:
                 if not self.busy:
                     self.btn.config(state="normal", text="拍照 + 识别")
                     self.clean_btn.config(state="normal")
+                    self.export_btn.config(state="normal")
                     self.hint.config(text="板子就绪，可以按了", fg="#15803d")
                 fs = msg.get("fs") or {}
                 if fs.get("lfs_pct", -1) >= 0:
@@ -908,14 +1509,21 @@ class App:
                              f"{fs['sd_total_mb'] // 1024}GB  ev={fs.get('evroot', '?')}",
                         fg="#b91c1c" if warn else "#6b7280")
             else:
-                self.st_link.config(text=f"串口：{msg.get('msg', '未连接')}", fg="#b91c1c")
+                # 失败原因分两种字段：msg = 一行结论（"连接失败，3s 后重试"），
+                # detail = 到底是哪一种（没串口 / 被占用 / 没回 ready）。
+                short = msg.get("detail") or msg.get("msg", "未连接")
+                self.st_link.config(text=f"串口：{short}", fg="#b91c1c")
                 if msg.get("msg") and "第" not in str(msg.get("msg")) and not self.busy:
-                    self.hint.config(text=msg.get("msg", ""), fg="#b91c1c")
+                    text = msg.get("msg", "")
+                    if msg.get("detail"):
+                        text = f"{text} —— {msg['detail']}"
+                    self.hint.config(text=text, fg="#b91c1c")
                 if not self.busy:
                     self.btn.config(state="disabled", text="拍照 + 识别")
         elif kind == "shot":
             self.busy = False
             self.clean_btn.config(state="normal" if self.ready else "disabled")
+            self.export_btn.config(state="normal")
             if msg.get("ok"):
                 self.show_shot(msg)
                 self.btn.config(state="normal" if self.ready else "disabled", text="拍照 + 识别")
@@ -936,9 +1544,27 @@ class App:
                 self.st_fs.config(text=f"板子存储：{msg.get('msg', '')}", fg="#15803d")
             else:
                 self.hint.config(text=f"清理失败：{msg.get('msg', '')}", fg="#b91c1c")
+            self.export_btn.config(state="normal")
             if self.ready:
                 self.btn.config(state="normal", text="拍照 + 识别")
                 self.clean_btn.config(state="normal")
+        elif kind == "cmd":
+            # 进度行（done=False）只往日志里追加，不动按钮
+            if not msg.get("done", True):
+                self.log(msg.get("msg", ""))
+                return
+            self.busy = False
+            self.export_queued = False
+            self.export_btn.config(state="normal")
+            if self.ready:
+                self.btn.config(state="normal", text="拍照 + 识别")
+                self.clean_btn.config(state="normal")
+            self.log(msg.get("lines") or [])
+            if msg.get("ok"):
+                self.hint.config(text=f"导出完成（run {msg.get('run', '?')}）→ {msg.get('dir', '')}",
+                                 fg="#15803d")
+            else:
+                self.hint.config(text=f"导出失败：{msg.get('msg', '')}", fg="#b91c1c")
 
     def show_shot(self, msg: dict) -> None:
         from PIL import Image, ImageTk
