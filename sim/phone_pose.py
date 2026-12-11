@@ -86,7 +86,7 @@ WORLD_D = PAPER_D        # 297
 # 相机与模型
 BOARD_W, BOARD_H = 320, 240
 BOARD_FOV_H = 65.0
-TFLITE = os.path.join(ROOT, "weights", "zone2_lit.tflite")
+TFLITE = os.path.join(ROOT, "视觉模型V2.0（增强蓝色识别）", "zone2_lit.tflite")
 MODEL_INPUT = 128
 NMS_IOU = 0.45
 CONF_MIN_BLUE = 0.35     # 与固件一致：cls 0 = blue_zone

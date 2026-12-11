@@ -192,7 +192,7 @@ def analyze_image(it, path: Path, in_w: int, thrs: list[float], how: str = "near
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default=str(ROOT / "weights" / "zone2_site.tflite"))
+    ap.add_argument("--model", default=str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "zone2_site.tflite"))
     ap.add_argument("--imgsz", type=int, default=128)
     ap.add_argument("--thr", nargs="*", type=float, default=[0.35, 0.25, 0.15, 0.10, 0.05])
     ap.add_argument("--how", default="nearest",

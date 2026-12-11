@@ -75,7 +75,7 @@ from geometry import Pose         # noqa: E402
 from _check_boxfilter import box_letterbox   # noqa: E402
 
 POSE_LIB_DIR = os.path.join(HERE, "pose_lib")
-MODEL = os.path.join(ROOT, "weights", "zone2_lit.tflite")
+MODEL = os.path.join(ROOT, "视觉模型V2.0（增强蓝色识别）", "zone2_lit.tflite")
 RESULTS_JSON = os.path.join(HERE, "_virtual_results.json")
 TABLES_MD = os.path.join(HERE, "_virtual_tables.md")
 FIG_SUMMARY = os.path.join(HERE, "fig_trajectory_summary.png")

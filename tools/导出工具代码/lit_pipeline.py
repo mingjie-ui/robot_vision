@@ -108,19 +108,19 @@ def main(argv=None) -> int:
             "④ 合并 + 训练 128 + 导出全整数 int8")
     if 7 in steps:
         run([PY, r"pc\fix_depthwise.py",
-             "--src", str(ROOT / "weights" / "zone2_lit_full.tflite"),
-             "--out", str(ROOT / "weights" / "zone2_lit.tflite"),
+             "--src", str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "zone2_lit_full.tflite"),
+             "--out", str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "zone2_lit.tflite"),
              "--tag", args.tag], "④b 分组卷积 → DEPTHWISE_CONV_2D")
     if 8 in steps:
         run([PY, r"pc\pack_model.py",
-             "--model", str(ROOT / "weights" / "zone2_lit.tflite"),
+             "--model", str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "zone2_lit.tflite"),
              "--cpp", str(ROOT / "esp32" / "zone2_nav" / "zone2_model_data.cpp"),
              "--header", str(ROOT / "esp32" / "zone2_nav" / "zone2_model_data.h")],
             "④c 打包进固件（zone2_model_data.cpp）")
 
     if args.push_sd:
         run([PY, r"tools\sd_bringup.py",
-             "--step", "push:weights\\zone2_lit.tflite",
+             "--step", "push:视觉模型V2.0（增强蓝色识别）\\zone2_lit.tflite",
              "--out", str(ROOT / "runs" / "lit" / "sd_push.txt"),
              "--json", str(ROOT / "runs" / "lit" / "sd_push.json")],
             "⑤ 推到 SD（板上优先用 SD 模型，必须和内置一致）")

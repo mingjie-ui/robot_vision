@@ -89,8 +89,8 @@ check("dec cf", float(dec.group(7)), 0.85)
 # ---- 4) crc32 指纹：A/B 必须能靠 crc32 区分（这才是"能证明换上了"的前提）----
 #      ⚠ 不要断言"两套大小相同"：模型是团队资产，随时会被重训/重 pack，
 #      大小和 crc32 都会变（本轮 B 套就在 20:58 被重新 pack 过）。
-wa = HERE.parent / "weights" / "zone2_A_vivid.tflite"
-wb = HERE.parent / "weights" / "zone2_B_gray.tflite"
+wa = HERE.parent / "视觉模型V1.0" / "zone2_A_vivid.tflite"
+wb = HERE.parent / "视觉模型V1.0" / "zone2_B_gray.tflite"
 if wa.exists() and wb.exists():
     da, db = wa.read_bytes(), wb.read_bytes()
     ca, cb = zlib.crc32(da) & 0xFFFFFFFF, zlib.crc32(db) & 0xFFFFFFFF
