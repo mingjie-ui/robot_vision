@@ -310,7 +310,7 @@ def rng_of(v):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", default=str(ROOT / "runs" / "zone2_lit_raw"))
-    ap.add_argument("--out", default=str(ROOT / "dataset" / "zone2_lit_synth"))
+    ap.add_argument("--out", default=str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "dataset" / "zone2_lit_synth"))
     ap.add_argument("--val-ratio", type=float, default=0.15)
     ap.add_argument("--seed", type=int, default=11)
     ap.add_argument("--copies", type=int, default=2, help="每张渲染图出几个光度变体")

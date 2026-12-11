@@ -160,11 +160,11 @@ def main(argv=None) -> int:
     ap.add_argument("--dir", nargs="+",
                     default=[str(ROOT / "runs" / "shots" / "决策训练素材")])
     ap.add_argument("--glob", default="*.jpg")
-    ap.add_argument("--out", default=str(ROOT / "dataset" / "zone2_lit_real"),
+    ap.add_argument("--out", default=str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "dataset" / "zone2_lit_real"),
                     help="伪标签数据集根目录（会写 images/ + labels/ + data.yaml）")
     ap.add_argument("--check", default=str(ROOT / "runs" / "label_check"))
     ap.add_argument("--min-px", type=int, default=600)
-    ap.add_argument("--grow", type=float, default=0.05, help="外接框外扩比例（0.05 = 5%）")
+    ap.add_argument("--grow", type=float, default=0.05, help="外接框外扩比例（0.05 = 5%%）")
     ap.add_argument("--val-ratio", type=float, default=0.0,
                     help="真实照片划给 val 的比例。**默认 0**：只有 20 张时划走任何一张都亏 —— 实测"
                          "把 022723 划进 val 后，它板端只有 0.000（模型从没见过它）；改成全部进 "

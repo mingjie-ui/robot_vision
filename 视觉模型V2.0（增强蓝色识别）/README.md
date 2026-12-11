@@ -15,9 +15,19 @@
 
 ## 训练数据在哪
 
-`dataset/zone2_lit_real/`（20 张真实照片，**唯一不可重建**）
-→ `dataset/zone2_lit_real_aug/`（光度扩样 205 张）
-+ `dataset/zone2_lit_synth/`（合成 1358 张）
-→ `dataset/zone2_lit/`（合并 1563 张）→ 训练 → 本目录的 `zone2_lit.tflite`
+`dataset\`（**本目录下**）
 
-重训一条命令：`导出工具代码/lit_pipeline.py`
+```
+dataset\zone2_lit_real\        20 张真实照片（唯一不可重建）+ 独立备份 _真实照片备份\
+        ↓ 光度扩样
+dataset\zone2_lit_real_aug\    205 张
+dataset\zone2_lit_synth\       1358 张（Blender 渲染合成）
+        ↓ 合并 205 + 1358
+dataset\zone2_lit\             1563 张 → 训练 → 本目录的 zone2_lit.tflite
+```
+
+> `dataset\` 已于 2026-12-11 从项目根移进本目录。各 `data.yaml` 的 `path:`
+> 与训练脚本（`pc\train_lit.py`、`pc\lit_post.py`、`lit_real_aug.py`、
+> `lit_pseudo_labels.py`）的默认路径都已同步改到新位置。
+
+重训一条命令：`tools\导出工具代码\lit_pipeline.py`

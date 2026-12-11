@@ -73,9 +73,9 @@ def merge_datasets(parts: list[Path], out: Path) -> Path:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="lit 数据集训练 + 全整数 int8 导出")
-    ap.add_argument("--synth", default=str(ROOT / "dataset" / "zone2_lit_synth"))
-    ap.add_argument("--real", default=str(ROOT / "dataset" / "zone2_lit_real_aug"))
-    ap.add_argument("--merged", default=str(ROOT / "dataset" / "zone2_lit"))
+    ap.add_argument("--synth", default=str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "dataset" / "zone2_lit_synth"))
+    ap.add_argument("--real", default=str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "dataset" / "zone2_lit_real_aug"))
+    ap.add_argument("--merged", default=str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "dataset" / "zone2_lit"))
     ap.add_argument("--imgsz", type=int, default=128)
     ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--batch", type=int, default=8)

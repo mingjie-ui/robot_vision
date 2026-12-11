@@ -100,8 +100,8 @@ def transform(img: np.ndarray, rng: random.Random, strength: float, k: int) -> n
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="真实照片光度扩样")
-    ap.add_argument("--src", default=str(ROOT / "dataset" / "zone2_lit_real"))
-    ap.add_argument("--out", default=str(ROOT / "dataset" / "zone2_lit_real_aug"))
+    ap.add_argument("--src", default=str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "dataset" / "zone2_lit_real"))
+    ap.add_argument("--out", default=str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "dataset" / "zone2_lit_real_aug"))
     ap.add_argument("--copies", type=int, default=10)
     ap.add_argument("--min-px", type=int, default=600)
     ap.add_argument("--seed", type=int, default=23)
