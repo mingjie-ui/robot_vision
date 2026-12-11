@@ -39,7 +39,7 @@ zone2_nav/
 ├─ zone2_model_data.cpp 由 tflite 生成（15 MB，不入库，用 pc/pack_model.py 重生成）
 ├─ partitions.csv       app 5 MB + LittleFS 1 MB
 └─ build_opt.h
-build_sd_own/           编译产物（不入库）
+（编译产物目录 build_sd_own/ 已删除，编译时自动重建：）
 ```
 
 **常用命令（串口 115200，COM4）**
