@@ -44,7 +44,7 @@
  *                 聚合耗时（定位"慢在哪一层"用，实测靠它抓到 LOGISTIC 吃掉 34 秒）
  *   c / clear     删掉 /logs 和 /frames 里的证据文件（LittleFS 只有 1 MB）
  *   m / model     打印当前模型来源/文件名/大小/CRC32 指纹 + SD 挂载状态（换模型后先敲它）
- *   w <nbytes>    把 nbytes 个字节写进 SD 的 /zone2/model.tflite（现场换 A/B/site 模型）。
+ *   w <nbytes>    ~~现场换模型~~ 已停用（模型只认固件内置那份；见 SD_MODEL_SWAP）
  *                 **逐块 ACK 协议 v2**（见 §8.1）：板子回 `[w] READY <n> block=4096`，
  *                 主机每发一块等一行 `[w] A <累计>`，全部发完板子回
  *                 `[w] OK size=<n> crc32=0x…`；失败回 `[w] FAIL <原因> got=<x>/<n>` 并删掉
@@ -164,8 +164,17 @@
 #define ARENA_PROBE_FACTOR  3   // 试算模式给 估算值×3，保证一定能成功
 #define ARENA_INTERNAL_FLOOR (40u << 10)  // 内部 SRAM 装完 arena 后至少还要剩这么多给系统
 
-// 从 SD 卡加载模型（现场换 A/B 两套模型用，见 docs\多视角重训报告.md）
-//   路径固定 /zone2/model.tflite；找不到/读不出来/不是 tflite 就退回内置模型
+// ============================================================================
+// ★ 现场从 SD 换模型 —— **已停用**（2026-12-11）
+//   这套东西是当初"色垫颜色/模型版本还不确定"时的临时手段：主机按字节把
+//   tflite 推进 SD 的 /zone2/model.tflite，重启后从卡上加载。
+//   现在模型版本已经定死（视觉模型V2.0/zone2_lit.tflite，编进固件），
+//   换模型就重编译重烧 —— 少一条运行期路径，就少一种"板子上到底跑哪版"的歧义。
+//   SD 卡仍然照常用：证据落盘（/sdcard/logs）和 `wf` 推任意文件都不受影响。
+// ============================================================================
+#ifndef SD_MODEL_SWAP
+#define SD_MODEL_SWAP 0                  // 0=只用内置模型（比赛版）；1=恢复旧行为
+#endif
 #define SD_MODEL_PATH        "/zone2/model.tflite"
 #define SD_MODEL_MAX_BYTES   (4u << 20)   // 4 MB 上限，防止误放了别的文件把 PSRAM 吃光
 // ★★ SD 引脚必须**显式**给，不能靠库的默认值 —— 2026-11-24 实测踩过这个坑：
@@ -894,10 +903,12 @@ class TflmInfer : public Infer {
     m_modelName = "zone2_model_data.cpp";
     m_sdUsed = false;
 
+#if SD_MODEL_SWAP
     if (allowSd && loadModelFromSd(&modelData, &modelLen)) {
       m_source = "SD";
       m_sdUsed = true;
     }
+#endif
 
     // --- 1) 模型：内置的那份就在 flash 里被 XIP 读；SD 那份已经拷进 PSRAM ---
     uint32_t t0 = millis();
@@ -5666,9 +5677,12 @@ void handleSerialCommand() {
       handleSdFileWrite(a.substring(0, sep).c_str(), a.substring(sep + 1).toInt());
     }
   } else if (line.startsWith("w ")) {
+#if SD_MODEL_SWAP
     // 现场把一整套模型写进 SD："w <字节数>" 回车 → 板子回 "[w] READY" → 发原始字节
-    // 写到 SD_MODEL_PATH。传的是 **待用模型**，所以写完重启就生效。
     handleSdUpload(line.substring(2).toInt());
+#else
+    Serial.println("[w] 已停用：模型只认固件内置那份（换模型请重编译重烧）");
+#endif
   } else if (line == "reboot" || line == "reset") {
     Serial.println("[ctl] 重启（换模型后用它生效）");
     Serial.flush();
