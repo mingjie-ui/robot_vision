@@ -337,7 +337,7 @@ Write-Host ""
 Write-Host ("通过 {0} 项 / 不通过 {1} 项 / 提示 {2} 项" -f $passCount, $failCount, $noteCount)
 if ($failCount -eq 0) {
     Write-Host "结论：环境可用。" -ForegroundColor Green
-    Write-Host "下一步： .\.venv\Scripts\python.exe pc\export_evidence.py --port $Port （取证据）"
+    Write-Host "下一步： .\.venv\Scripts\python.exe pc\板端验证与证据\export_evidence.py --port $Port （取证据）"
     exit 0
 } else {
     Write-Host "结论：有 $failCount 项不通过，先按上面的提示修，别急着跑训练/导出。" -ForegroundColor Red

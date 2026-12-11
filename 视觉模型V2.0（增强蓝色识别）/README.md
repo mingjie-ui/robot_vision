@@ -27,7 +27,7 @@ dataset\zone2_lit\             1563 张 → 训练 → 本目录的 zone2_lit.tf
 ```
 
 > `dataset\` 已于 2026-12-11 从项目根移进本目录。各 `data.yaml` 的 `path:`
-> 与训练脚本（`pc\train_lit.py`、`pc\lit_post.py`、`lit_real_aug.py`、
+> 与训练脚本（`pc\训练与导出\train_lit.py`、`pc\数据合成与标注\lit_post.py`、`lit_real_aug.py`、
 > `lit_pseudo_labels.py`）的默认路径都已同步改到新位置。
 
 重训一条命令：`tools\导出工具代码\lit_pipeline.py`

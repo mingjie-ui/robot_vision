@@ -36,7 +36,8 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = next((p for p in [Path(__file__).resolve()] + list(Path(__file__).resolve().parents)
+        if (p / "esp32").is_dir()), Path(__file__).resolve().parents[2])   # 项目根（向上找含 esp32 的那一层）
 WEIGHTS = ROOT / "weights"
 RUNS = ROOT / "runs"
 BASE_MODEL = ROOT / "yolo_debt" / "weights" / "yolo11n.pt"

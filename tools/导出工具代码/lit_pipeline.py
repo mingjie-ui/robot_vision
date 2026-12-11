@@ -102,17 +102,17 @@ def main(argv=None) -> int:
              "--out", str(ROOT / "runs" / "zone2_lit_raw"), "--count", str(args.count),
              "--seed", str(args.seed), "--paper-frac", "0.6"], "③ 渲染合成集（Blender）")
     if 5 in steps:
-        run([PY, r"pc\lit_post.py", "--copies", str(args.copies)], "③b 后处理 + 色度守护")
+        run([PY, r"pc\数据合成与标注\lit_post.py", "--copies", str(args.copies)], "③b 后处理 + 色度守护")
     if 6 in steps:
-        run([PY, r"pc\train_lit.py", "--epochs", str(args.epochs), "--tag", args.tag],
+        run([PY, r"pc\训练与导出\train_lit.py", "--epochs", str(args.epochs), "--tag", args.tag],
             "④ 合并 + 训练 128 + 导出全整数 int8")
     if 7 in steps:
-        run([PY, r"pc\fix_depthwise.py",
+        run([PY, r"pc\训练与导出\fix_depthwise.py",
              "--src", str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "zone2_lit_full.tflite"),
              "--out", str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "zone2_lit.tflite"),
              "--tag", args.tag], "④b 分组卷积 → DEPTHWISE_CONV_2D")
     if 8 in steps:
-        run([PY, r"pc\pack_model.py",
+        run([PY, r"pc\训练与导出\pack_model.py",
              "--model", str(ROOT / "视觉模型V2.0（增强蓝色识别）" / "zone2_lit.tflite"),
              "--cpp", str(ROOT / "esp32" / "zone2_nav" / "zone2_model_data.cpp"),
              "--header", str(ROOT / "esp32" / "zone2_nav" / "zone2_model_data.h")],
