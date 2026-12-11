@@ -24,7 +24,7 @@
     # 0) 先渲位姿库（另一条命令，见 tools\\blender_zone2_field.py 文件头）
     D:\\Blender\\...\\blender.exe -b -P tools\\blender_zone2_field.py -- ^
         --pose-lib D:\\robot_vision\\sim\\pose_lib ^
-        --pose-from-blend D:\\robot_vision\\hardware\\field\\field.blend
+        --pose-from-blend D:\\robot_vision\\视觉模型V3.0（增加定位系统）\\field\\field.blend
 
     # 1) 全流程（PC 端 tflite；不碰板子）
     .venv\\Scripts\\python.exe sim\\virtual_loop.py --board-check 0

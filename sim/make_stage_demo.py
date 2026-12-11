@@ -49,7 +49,7 @@ import three_stage as TS                     # 只 import，不改
 
 BLENDER = r"D:\Blender\blender-5.2.3-windows-x64\blender.exe"
 BLENDER_SCRIPT = r"D:\robot_vision\tools\blender_zone2_field.py"
-FIELD_BLEND = r"D:\robot_vision\hardware\field\field.blend"
+FIELD_BLEND = r"D:\robot_vision\视觉模型V3.0（增加定位系统）\field\field.blend"
 
 POSE_LIB = os.path.join(HERE, "pose_lib")
 DEMO_PATH = os.path.join(HERE, "demo_path")

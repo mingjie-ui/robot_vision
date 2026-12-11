@@ -31,7 +31,7 @@ if (-not $cli -or -not (Test-Path $cli)) {
     }
 }
 $root = Split-Path -Parent $PSScriptRoot
-$sketch = Join-Path $root "esp32\robot_cam"
+$sketch = Join-Path $root "esp32\zone2_nav"
 $out = Join-Path $root "esp32\build"
 
 if ($Monitor) {

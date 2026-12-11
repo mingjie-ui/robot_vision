@@ -12,7 +12,7 @@ verify_field.py —— 场地资产的独立自检（不依赖构建脚本）
      和规则尺寸对比 —— 证明"画出来的东西"也确实在 75 mm / 750 mm 上
 
 用法：
-    blender -b -P tools\\verify_field.py -- --out D:\\robot_vision\\hardware\\field
+    blender -b -P tools\\verify_field.py -- --out D:\\robot_vision\\视觉模型V3.0（增加定位系统）\\field
 输出：<out>\\_selfcheck.json，并把 README_场地.md 里 <!--SELFCHECK--> 换成结果表
 """
 
@@ -34,7 +34,7 @@ def arg(name, default):
     return argv[argv.index(name) + 1] if name in argv else default
 
 
-OUT = os.path.abspath(arg("--out", r"D:\robot_vision\hardware\field"))
+OUT = os.path.abspath(arg("--out", r"D:\robot_vision\视觉模型V3.0（增加定位系统）\field"))
 BLEND = os.path.join(OUT, "field.blend")
 GLB_PATH = os.path.join(OUT, "field.glb")
 FBX_PATH = os.path.join(OUT, "field.fbx")

@@ -17,11 +17,11 @@ blender_zone2_field.py —— 区域二场地「几何精确、可直接给 Unit
 
 用法
 ----
-    blender -b -P tools\\blender_zone2_field.py -- --out D:\\robot_vision\\hardware\\field
+    blender -b -P tools\\blender_zone2_field.py -- --out D:\\robot_vision\\视觉模型V3.0（增加定位系统）\\field
 
 可选参数
 --------
-    --out DIR            输出目录（默认 D:\\robot_vision\\hardware\\field）
+    --out DIR            输出目录（默认 D:\\robot_vision\\视觉模型V3.0（增加定位系统）\\field）
     --samples N          EEVEE 采样（默认 48）
     --tape MM            边框线宽 mm（默认 20，规则未给死，估）
     --frame-line-w MM    起始框线宽 mm（默认 20，估）
@@ -39,7 +39,7 @@ blender_zone2_field.py —— 区域二场地「几何精确、可直接给 Unit
     # A) 从已建好的 field.blend 直接渲（快，推荐；贴图已内嵌）
     blender -b -P tools\\blender_zone2_field.py -- \\
         --pose-lib D:\\robot_vision\\sim\\pose_lib \\
-        --pose-from-blend D:\\robot_vision\\hardware\\field\\field.blend
+        --pose-from-blend D:\\robot_vision\\视觉模型V3.0（增加定位系统）\\field\\field.blend
 
     # B) 从零建模再渲（慢，会重新烘焙贴图；不用 --no-render）
     blender -b -P tools\\blender_zone2_field.py -- \\
@@ -94,7 +94,7 @@ def flag(name):
     return name in argv
 
 
-OUT = os.path.abspath(arg("--out", r"D:\robot_vision\hardware\field"))
+OUT = os.path.abspath(arg("--out", r"D:\robot_vision\视觉模型V3.0（增加定位系统）\field"))
 SAMPLES = arg("--samples", 48, int)
 BAKE_RES = arg("--bake-res", 1024, int)
 TEX_DIR = OUT             # 贴图与 .fbx 同目录 → Unity 直接按文件名找到
