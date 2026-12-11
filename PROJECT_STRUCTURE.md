@@ -14,7 +14,7 @@ ESP32-S3 板端跑 YOLO 找红蓝色垫，用三阶段几何解算自己的位�
 |---|---|:--:|
 | **`esp32/`** | **板端固件**（主战场） | ✅ |
 | **`sim/`** | **几何/定位/决策仿真与验证** | ✅ |
-| **`pc/`** | 训练、模型打包、证据导出 | ✅ |
+| **`pc/`** | PC 端工具：训练与导出 / 数据合成与标注 / 分析与诊断 / 板端验证与证据 / 协议与联调（5 个中文子目录） | ✅ |
 | **`tools/`** | 板端验收脚本、交互工具 | ✅ |
 | **`rules_v13/`** | 比赛规则 V1.3 的配图（正文需另行补入） | ✅ |
 | **`视觉模型V1.0/`** | 第一版模型（A/B 两套 tflite）+ 多视角重训报告 | ✅ |
@@ -78,18 +78,19 @@ zone2_nav/
 
 ---
 
-## `pc/` —— 训练与工具
+## `pc/` —— PC 端工具（5 类）
 
-| 文件 | 作用 |
+| 目录 | 放什么 |
 |---|---|
-| `train_zone2.py` | 训练 YOLO11n（2 类） |
-| `pack_model.py` | 打包成 `zone2_model_data.cpp` |
-| `synth_zone2.py` | 合成训练数据 |
-| `lit_pipeline.py` | 一键重训流水线（8 步） |
-| `export_evidence.py` / `replay_evidence.py` | 证据导出/回放 |
-| `rv_cmd.py` | 串口协议自检与模拟 |
+| `训练与导出/` | 训练（`train_lit.py`）、导出 int8 tflite、`pack_model.py` 打包成 C 数组、`fix_depthwise.py` 模型手术 |
+| `数据合成与标注/` | 合成渲染（`synth_zone2.py`）、后处理（`blender_post/lit_post/site_post`）、负样本、`prepare_dataset.py` |
+| `分析与诊断/` | 失败挖掘（`mine_failures.py`）、门限扫描、域随机化对照、量化/重采样探针 |
+| `板端验证与证据/` | `export_evidence.py` / `replay_evidence.py` / `verify_on_board.py` / `box_img.py` |
+| `协议与联调/` | `rv_cmd.py`（ESP32↔STM32 指令帧编解码 + `sim`/`sts` 自检） |
 
----
+> 旧路径 `pc/xxx.py` → 新路径见 `pc/README.md` 的映射表。
+> 已删：`transport.py`/`vision_server.py`/`simulate_esp.py`（WiFi 方案，规则 4.6 禁止）、
+> `calibrate.py`（被三阶段定位取代）、`autolabel.py`（依赖 vision_server）。
 
 ## 关键约束（改代码前必读）
 
