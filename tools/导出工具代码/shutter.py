@@ -666,6 +666,43 @@ def ev_path(evroot: str, kind: str, run: int) -> str:
     return f"{evroot}/{CMD_EVID_DIR}/{kind}_{run:03d}.jsonl"
 
 
+def is_synthetic_rec(blob: bytes) -> tuple[bool, str]:
+    """判断 rec_*.jsonl 是不是**台架注入**出来的假数据（`rec blast` / `rec stall`）。
+
+    为什么需要它：固件的 `rec blast [n]`（zone2_nav.ino §rec 命令）会在**没有下位机**时
+    自己造 n 条 `$REC` 帧、走同一条解析路径写进 rec_*.jsonl，用来验"800 条突发不掉帧"。
+    这种文件和真数据同名混在一起，会被误读成"下位机真的回报了"。
+
+    台架注入的三个特征（实测 800 条样本）：
+      1. 条数多（默认 800）且 i 从 0 连续到 n-1
+      2. seq 从一个**整千**起（1000+），而真实 seq 从 0 起、与 cmd_*.jsonl 对得上
+      3. 相邻 ms 的间隔**恒定**（13 ms），真实时间戳是约 100 ms 且带抖动
+
+    返回 (是否假, 理由)。
+    """
+    try:
+        recs, bad = parse_jsonl(blob)
+    except Exception:
+        return False, ""
+    if len(recs) < 50 or bad:
+        return False, ""
+    seqs = [r.get("seq") for r in recs if isinstance(r.get("seq"), int)]
+    if len(seqs) < len(recs) * 0.9:
+        return False, ""
+    ms = [r.get("ms") for r in recs if isinstance(r.get("ms"), int)]
+    if len(ms) < 2:
+        return False, ""
+    steps = [b - a for a, b in zip(ms, ms[1:])]
+    if not steps:
+        return False, ""
+    top = max(set(steps), key=steps.count)
+    same = steps.count(top)
+    if min(seqs) >= 1000 and same >= len(steps) - 2:
+        return True, (f"{len(recs)} 条、seq 从 {min(seqs)} 起、相邻 ms 恒为 {top} ms"
+                      f"（{same}/{len(steps)}）→ 台架注入")
+    return False, ""
+
+
 def _as_int(v, default=None):
     try:
         return int(v)
@@ -1200,6 +1237,13 @@ class Worker(threading.Thread):
                                               timeout=CMD_OPT_TIMEOUT, tries=1)
                 except Exception:
                     continue                    # 本批不要求，失败就跳过
+                # ★ 台架注入的假 $REC（rec blast）不落盘：它冒充"下位机回报"，会误导证据链
+                if kind == "rec":
+                    fake, why = is_synthetic_rec(b)
+                    if fake:
+                        lines.append(f"[cmd] 跳过 {kind}_{run_n:03d}.jsonl：{why}（不当作证据）")
+                        self._log(f"CMDEXPORT 跳过 rec_{run_n:03d}.jsonl（台架注入：{why}）")
+                        continue
                 got.append((f"{kind}_{run_n:03d}.jsonl", b,
                             int((self.board.last_fetch or {}).get("expect") or 0)))
                 opt.append((kind, b))
