@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""zone2_doc_section10.py —— 把板端验收日志原文写进 docs\\区域二_离散模式_v1.md 的 §10
+"""zone2_doc_section10.py —— 把板端验收日志原文写进 视觉模型V3.0（增加定位系统）\\区域二_离散模式_v1.md 的 §10
 
 为什么用脚本：报告里的每一行日志都必须是板子真的打过的原文，手抄必错。
 用法：.venv\\Scripts\\python.exe tools\\zone2_doc_section10.py
@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 D = Path(r"D:\robot_vision\runs\zone2_discrete_accept")
-DOC = Path(r"D:\robot_vision\docs\区域二_离散模式_v1.md")
+DOC = Path(r"D:\robot_vision\视觉模型V3.0（增加定位系统）\区域二_离散模式_v1.md")
 TX = re.compile(r"^\[tx\] (-?\d+) (\S+) (\w),(\d+)$")
 
 TABLE = [
