@@ -37,7 +37,7 @@ ESP32-S3 板端跑 YOLO 找红蓝色垫，用三阶段几何解算自己的位�
 zone2_nav/
 ├─ zone2_nav.ino        主固件（约 6500 行）
 ├─ ts_port.h / .cpp     三阶段定位 C++ 移植（与 sim/three_stage.py 对齐 <1%）
-├─ zone2_model_data.cpp 由 tflite 生成（15 MB，不入库，用 pc/训练与导出/pack_model.py 重生成）
+├─ zone2_model_data.cpp 模型数组（zone2_lit.tflite 生成，14.5 MB 文本 / 数组 2.9 MB，已入库，clone 即可编译）
 ├─ partitions.csv       app 5 MB + LittleFS 1 MB
 └─ build_opt.h
 （编译产物目录 build_sd_own/ 已删除，编译时自动重建：）
