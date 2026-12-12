@@ -44,7 +44,7 @@
  *                 聚合耗时（定位"慢在哪一层"用，实测靠它抓到 LOGISTIC 吃掉 34 秒）
  *   c / clear     删掉 /logs 和 /frames 里的证据文件（LittleFS 只有 1 MB）
  *   m / model     打印当前模型来源/文件名/大小/CRC32 指纹 + SD 挂载状态（换模型后先敲它）
- *   w <nbytes>    ~~现场换模型~~ 已停用（模型只认固件内置那份；见 SD_MODEL_SWAP）
+ * w <nbytes> 已删除（模型只认固件内置那份；换模型 = 重编译重烧）
  *                 **逐块 ACK 协议 v2**（见 §8.1）：板子回 `[w] READY <n> block=4096`，
  *                 主机每发一块等一行 `[w] A <累计>`，全部发完板子回
  *                 `[w] OK size=<n> crc32=0x…`；失败回 `[w] FAIL <原因> got=<x>/<n>` 并删掉
@@ -165,18 +165,6 @@
 #define ARENA_INTERNAL_FLOOR (40u << 10)  // 内部 SRAM 装完 arena 后至少还要剩这么多给系统
 
 // ============================================================================
-// ★ 现场从 SD 换模型 —— **已停用**（2026-12-11）
-//   这套东西是当初"色垫颜色/模型版本还不确定"时的临时手段：主机按字节把
-//   tflite 推进 SD 的 /zone2/model.tflite，重启后从卡上加载。
-//   现在模型版本已经定死（视觉模型V2.0/zone2_lit.tflite，编进固件），
-//   换模型就重编译重烧 —— 少一条运行期路径，就少一种"板子上到底跑哪版"的歧义。
-//   SD 卡仍然照常用：证据落盘（/sdcard/logs）和 `wf` 推任意文件都不受影响。
-// ============================================================================
-#ifndef SD_MODEL_SWAP
-#define SD_MODEL_SWAP 0                  // 0=只用内置模型（比赛版）；1=恢复旧行为
-#endif
-#define SD_MODEL_PATH        "/zone2/model.tflite"
-#define SD_MODEL_MAX_BYTES   (4u << 20)   // 4 MB 上限，防止误放了别的文件把 PSRAM 吃光
 // ★★ SD 引脚必须**显式**给，不能靠库的默认值 —— 2026-11-24 实测踩过这个坑：
 //   Arduino-ESP32 3.3.13 的 SD_MMC 构造函数只有在变体定义了 BOARD_HAS_SDMMC 时才把
 //   SDMMC_CLK/CMD/D0 写进 _pin_*（SD_MMC.cpp:43-51）；而通用变体
@@ -878,47 +866,24 @@ class TflmInfer : public Infer {
   const char *modelName() override { return m_modelName.c_str(); }
   uint32_t modelCrc() override { return m_modelCrc; }
 
-  // 对外只有一个 begin()。内部先按"SD 优先、内置兜底"建解释器；
-  // **万一 SD 那份模型在建解释器的任何一步失败**（schema 不对 / 张量类型不对 /
-  //  输入形状不对 / arena 不够 / AllocateTensors 失败），就把它整份扔掉，
-  // 用内置模型从头再来一次。这样"SD 上的文件半坏 / 放错模型"最坏只退化成内置模型，不崩。
-  bool begin() override {
-    if (beginInternal(true)) return true;
-    if (!m_sdUsed) return false;                 // 本来就用的内置模型 → 真的没救
-    Serial.println("[model] ⚠ SD 模型建解释器失败 → 完整退回内置模型重来一次");
-    releaseInterpreter();
-    releaseSdModel();
-    return beginInternal(false);
-  }
+  // 模型只用编进固件的那一份（SD 换模型链路已删除）
+  bool begin() override { return beginInternal(); }
 
-  // 内部实现（对外只用上面那个 begin()）
-  bool beginInternal(bool allowSd) {
-    // --- 0) 模型来源：SD 卡优先，找不到退回编进 flash 的内置模型 ---
-    //     现场"两套模型换着用"就是靠这里：把 A 或 B 改名成 /zone2/model.tflite
-    //     覆盖到 SD 卡上，重启即可，**不用重编译、不用重烧**。
-    //     app 分区只有 5 MB，装不下两套 2.9 MB 的 int8 模型，所以只能从 SD 读。
+  bool beginInternal() {
     const uint8_t *modelData = zone2_model_tflite;
     uint32_t modelLen = zone2_model_tflite_len;
     m_source = "内置flash";
     m_modelName = "zone2_model_data.cpp";
-    m_sdUsed = false;
 
-#if SD_MODEL_SWAP
-    if (allowSd && loadModelFromSd(&modelData, &modelLen)) {
-      m_source = "SD";
-      m_sdUsed = true;
-    }
-#endif
 
     // --- 1) 模型：内置的那份就在 flash 里被 XIP 读；SD 那份已经拷进 PSRAM ---
     uint32_t t0 = millis();
     m_model = tflite::GetModel(modelData);
     m_parseMs = millis() - t0;
     if (!m_model || m_model->version() != TFLITE_SCHEMA_VERSION) {
-      Serial.printf("[model] 模型 schema 不对（%d != %d）→ %s\n",
-                    m_model ? (int)m_model->version() : -1, TFLITE_SCHEMA_VERSION,
-                    m_sdUsed ? "放弃这份 SD 模型" : "内置模型也不可用");
-      return false;   // 若来源是 SD，外层 begin() 会自动换成内置模型重来一次
+      Serial.printf("[model] 模型 schema 不对（%d != %d）\n",
+                    m_model ? (int)m_model->version() : -1, TFLITE_SCHEMA_VERSION);
+      return false;
     }
     m_modelLen = modelLen;
     // 指纹：A 套和 B 套**大小完全相同**（2,897,904 B），日志里只有 CRC32 能证明
@@ -1208,78 +1173,6 @@ class TflmInfer : public Infer {
   }
 
  private:
-  // ---- SD 卡加载模型：/zone2/model.tflite → PSRAM ----
-  //     为什么要拷进 PSRAM 而不是"边读边用"：TFLM 把 flatbuffer 当只读内存直接索引，
-  //     需要一个连续、稳定的地址；SD 卡的 File 接口不能随机访问。
-  //     2.9 MB 在 8 MB PSRAM 里放得下（arena 还要 0.5 MB）。拷完就把文件关掉。
-  //
-  // ★ 安全设计（现场换模型的唯一通道，坏文件绝不能把板子带走）：
-  //   下面**每一条** return false 之前都把已经申请的资源释放干净，并且把"哪一步、
-  //   为什么失败"打在日志里；调用方（beginInternal）见到 false 就用内置模型，
-  //   外层 begin() 还兜一层"SD 那份建解释器失败 → 换成内置整份重来"。
-  //   所以最坏情况 = 用内置模型，绝不会半途崩。
-  bool loadModelFromSd(const uint8_t **outData, uint32_t *outLen) {
-    uint32_t t0 = millis();
-    // 1 线模式（实测可用）：CLK=39 / CMD=38 / D0=40，**必须显式 setPins**（见 §1 注释）
-    if (!sdMount(false)) {
-      Serial.printf("[model] SD 不可用（阶段 %d：%s）→ 用内置模型\n",
-                    g_sdFailAt, sdFailName(g_sdFailAt));
-      return false;
-    }
-    File f = SD_MMC.open(SD_MODEL_PATH, FILE_READ);
-    if (!f) {
-      Serial.printf("[model] SD 已挂载，但打不开 %s（文件不存在？）→ 用内置模型\n", SD_MODEL_PATH);
-      return false;
-    }
-    const size_t n = (size_t)f.size();
-    if (n < 1024 || n > (size_t)SD_MODEL_MAX_BYTES) {
-      Serial.printf("[model] %s 大小 %u B 不合理（允许 1 KB ~ %u B）→ 用内置模型\n",
-                    SD_MODEL_PATH, (unsigned)n, (unsigned)SD_MODEL_MAX_BYTES);
-      f.close();
-      return false;
-    }
-    uint8_t *buf = (uint8_t *)heap_caps_aligned_alloc(16, n, MALLOC_CAP_SPIRAM);
-    if (!buf) {
-      Serial.printf("[model] PSRAM 申请 %u B 失败（psram_free=%u KB）→ 用内置模型\n",
-                    (unsigned)n, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
-      f.close();
-      return false;
-    }
-    // 循环读到满：FAT 层的 read() 允许短读（返回 < 请求长度是正常的），
-    // 单次 read 读不满就判失败会误伤好卡；只有真的读不动（返回 0）才算失败。
-    size_t got = 0;
-    uint32_t tr = millis();
-    while (got < n) {
-      size_t r = f.read(buf + got, n - got);
-      if (r == 0) break;
-      got += r;
-    }
-    const uint32_t readMs = millis() - tr;
-    f.close();
-    if (got != n) {
-      Serial.printf("[model] 只读到 %u/%u B（%u ms）→ 用内置模型\n",
-                    (unsigned)got, (unsigned)n, (unsigned)readMs);
-      heap_caps_free(buf);
-      return false;
-    }
-    // flatbuffer 魔数在偏移 4..8
-    if (memcmp(buf + 4, "TFL3", 4) != 0) {
-      Serial.printf("[model] %s 不是 tflite：偏移 4 的 4 字节 = %02X %02X %02X %02X"
-                    "（应为 \"TFL3\"）→ 用内置模型\n",
-                    SD_MODEL_PATH, buf[4], buf[5], buf[6], buf[7]);
-      heap_caps_free(buf);
-      return false;
-    }
-    m_sdModelBuf = buf;
-    m_modelName = SD_MODEL_PATH;
-    *outData = buf;
-    *outLen = (uint32_t)n;
-    Serial.printf("[model] 从 SD 读到 %u B（读 %u ms，%.2f MB/s；总计 %lu ms）\n",
-                  (unsigned)n, (unsigned)readMs,
-                  readMs ? (float)n / 1048576.0f * 1000.0f / (float)readMs : 0.0f,
-                  (unsigned long)(millis() - t0));
-    return true;
-  }
 
   // 释放解释器 + arena（换模型重来时用；幂等）
   void releaseInterpreter() {
@@ -1293,11 +1186,6 @@ class TflmInfer : public Infer {
     m_out = nullptr;
   }
 
-  // 释放 SD 那份模型缓冲（只在"要放弃 SD 模型"时调；正常跑起来后它要一直被 TFLM 索引）
-  void releaseSdModel() {
-    if (m_sdModelBuf) { heap_caps_free(m_sdModelBuf); m_sdModelBuf = nullptr; }
-    m_sdUsed = false;
-  }
 
   //   row 0..3 = cx,cy,w,h（归一化到 320×320 网络输入，不是像素！）
   //   row 4,5  = 两类分数，模型里已经过 sigmoid/softmax，是概率
@@ -1398,13 +1286,11 @@ class TflmInfer : public Infer {
   int      m_lbOx = 0, m_lbOy = 0;
   int      m_srcW = 320, m_srcH = 240;
   bool     m_firstRun = true;
-  // ---- SD 模型加载相关 ----
-  String   m_source = "内置flash";        // "SD" / "内置flash"
+  // ---- 模型信息 ----
+  String   m_source = "内置flash";        // 一律内置flash
   String   m_modelName = "zone2_model_data.cpp";
   uint32_t m_modelLen = 0;
   uint32_t m_modelCrc = 0;                // 模型指纹（= PC 侧 zlib.crc32）
-  bool     m_sdUsed = false;              // 本次 begin 用的模型是否来自 SD
-  uint8_t *m_sdModelBuf = nullptr;        // PSRAM 里的 SD 模型（跑起来后不释放，TFLM 直接索引）
 };
 
 // =====================================================================
@@ -1589,21 +1475,11 @@ void cmdTask(void *arg) {
       else if (t < t2)      { c = g_seg[1].cmd; a = g_seg[1].arg; }
       else if (t < t3)      { c = g_seg[2].cmd; a = g_seg[2].arg; }
       else                  { c = CMD_S; a = 0; }
-    } else if (g_planMode == 2) {
-      // ---- 离散模式：**只有**状态机把 g_motionArmed 置 1 时才允许发动作 ----
-      // 推理（S_INFER）期间 g_motionArmed 一定是 0（planStep 里 planStopMotion()），
-      // 所以这一段只可能发出 S —— 这就是"推理期间车必须绝对静止"的唯一保障点。
-      // 别再往这里加别的分支：绕过这个闸门 = 车会带着推理延迟乱跑。
+    } else {
+      // ---- 离散模式：只有状态机把 g_motionArmed 置 1 时才允许发动作 ----
       if (!g_motionArmed)          { c = 3; a = 0; }
       else if (t < g_seg[0].ms)    { c = g_seg[0].cmd; a = g_seg[0].arg; }
-      else                         { c = 3; a = 0; }        // 动作时长走完 → 立刻停
-    } else {
-      // ---- mode 1：老的"两段计划"（边走边算），原样保留做对照 ----
-      const uint32_t m0 = g_seg[0].ms;
-      const uint32_t m1 = g_seg[1].ms;
-      if (t < m0)                     { c = g_seg[0].cmd; a = g_seg[0].arg; }
-      else if (t < m0 + m1)           { c = g_seg[1].cmd; a = g_seg[1].arg; }
-      else                            { c = 3;             a = 0; }   // 周期剩余 → 停
+      else                         { c = 3; a = 0; }
     }
     if (c == 3) a = 0;
 
@@ -3198,20 +3074,6 @@ Decision decide(const Det *dets, int n, int w, int h, float cycleMs) {
   return d;
 }
 
-// 把一次决策翻译成 10 Hz 指令任务要发的"两段计划"：
-//   [转向 turnMs] → [直行 runMs] → 剩下的一律 S
-// 为什么必须这样：主循环每次决策要 2.6 秒，光把 arg 调小限不住"一次转过头"；
-// 只有把转向限制成一小段时间，单次转角的**上界**才与转速估算准不准无关。
-void applyDecision(const Decision &d) {
-  if (d.turnMs > 0) {
-    segSet(0, d.turnCmd, d.turnArg, d.turnMs);   // 先转一小段（小步修正）
-    segSet(1, 0, d.arg, d.runMs);                // 再按占空比走一段
-  } else {
-    segSet(0, 0, d.arg, d.runMs);                // 只走，不转
-    segSet(1, 3, 0, 0);
-  }
-  g_txCmd = d.cmd; g_txArg = d.arg;
-}
 
 // =====================================================================
 // 8.2 离散模式（mode 2）状态机 —— 拍一张 → 静止推理 → 精确动作 → 停 → 再拍
@@ -3260,6 +3122,14 @@ static void planParamsDefault() {
   g_pp.acktrig   = 0;               // 0=any 1=ack                 // 1=自适应（默认）0=强制定时
   g_pp.recfile   = 1;               // $REC 逐条落盘（默认开）
   g_pp.recwait   = 1000;            // $RECDONE 后等 1 s 再对账
+}
+
+// 把 L/R 折算成时长的地方都必须走下面两个 inline（planTurn、decide、mode 3 的 planPlanOnce）
+static inline float rotRate(float arg) {             // °/s（原地旋转）
+  return g_pp.degps * arg / 100.0f;
+}
+static inline float fwdRate(float arg) {             // mm/s（直行）
+  return g_pp.mmps * arg / 100.0f;
 }
 
 static void planPrintParams(const char *tag) {
@@ -3445,140 +3315,6 @@ static int planParamsLoad() {
 }
 
 // ---------------------------------------------------------------------
-// 8.2.1 仿真台（**只给验收/回归用，比赛绝不打开**）
-// ---------------------------------------------------------------------
-// 离散模式最关键的几件事（转一次就对准 / 见红不见蓝右转 45° / 全盲左转 90° 且超限
-// S_FAIL）都要"车真的转了、画面真的变了"才验得出来。手上没有会动的底盘时画面永远
-// 不变，闭环闭合不了，那几条就只能靠嘴说。所以这里做一个**极简被控对象**：
-//   * 采集、推理（照跑，耗时还是 1.9 s）、10 Hz 指令、落盘、状态机 —— 全是真的；
-//   * 只有"检测框"改成按当前位姿算出来（`sim on` 才生效，默认关）。
-// 这点很重要：如果连推理都换成假的，"推理期间是否静止"就没意义了。
-struct SimPlant {
-  bool    on;
-  float   yawDeg;      // 车头（右正）
-  float   yMm;         // 车中心在场地 y 上的位置
-  float   xMm;         // 横向（0 = 红蓝分界线，红区在左 x<0、蓝区在右 x>0）
-  float   turnErrDeg;  // 每次转向的**固定**额外误差（度）
-  float   turnErrPct;  // 转向角的**比例**误差（%）：实际转 (1+pct/100)×指令角 → 模拟 degps 标定偏了
-  float   drvErrPct;   // 直行距离的比例误差（%）：模拟 mmps 标定偏了
-  uint8_t hide;        // bit0=隐藏蓝区 bit1=隐藏红区
-};
-static SimPlant g_sim = {false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0};
-
-// 按当前位姿把两块垫子投成检测框。e / top / btm 的定义与真机完全一致，
-// 因此 yest 反推回来正好等于 g_sim.yMm（这条顺带验证"照片→距离"那段算法）。
-static int simDets(int w, int h, Det *out, int maxOut) {
-  if (!g_sim.on) return 0;
-  const float halfW = 0.5f * CAM_FOV_H_DEG * DEG2RAD;
-  const float k = ((float)h / (float)w) * 2.0f * tanf(halfW);
-  const float tanHalfW = tanf(halfW);
-  const float th = g_sim.yawDeg * DEG2RAD;
-  int n = 0;
-  for (int i = 0; i < 2 && n < maxOut; ++i) {
-    if (i == 0 && (g_sim.hide & 1)) continue;          // 蓝
-    if (i == 1 && (g_sim.hide & 2)) continue;          // 红
-    const float px = (i == 0) ? 375.0f : -375.0f;      // 垫子中心 x
-    const float py = 1125.0f;                          // 垫子中心 y（红蓝同 y 范围 750~1500）
-    const float dx = px - g_sim.xMm;
-    const float dy = py - g_sim.yMm;
-    const float fwd   = dy * cosf(th) + dx * sinf(th); // 沿车头方向
-    const float right = dx * cosf(th) - dy * sinf(th); // 横向（右正）
-    // ★ 可见性按**远边**判，不按垫子中心判：车头走到 y≈1050 时（ytarget 现在就是 1050）
-    //   垫子中心只在车前 75 mm，但垫子仍然占满画面下半部分（top≈0.574、btm 被裁到 1.0）。
-    //   原来那句 `if (fwd < 120) continue;` 会把这种情况误判成"看不见"。
-    if (1500.0f - g_sim.yMm < 150.0f) continue;        // 远边都到身后了 → 真看不见
-    float e = tanf(atan2f(right, fwd)) / tanHalfW;
-    // 车已经压在垫子上时，远场近似 atan2 会退化成噪声 → 夹住（只影响仿真台判据）
-    if (fwd < 250.0f) { if (e > 1.2f) e = 1.2f; if (e < -1.2f) e = -1.2f; }
-    if (fabsf(e) > 1.5f) continue;                     // 出视场
-    // 纵向：远边 y=1500 / 近边 y=750 各投一次（与 estYFromTop 完全互逆）
-    float top = -0.5f, btm = 1.0f;
-    if (1500.0f > g_sim.yMm + 60.0f) {
-      const float thf = atan2f(CAM_HEIGHT_MM, 1500.0f - g_sim.yMm);
-      top = 0.5f + tanf(thf - g_pp.pitch * DEG2RAD) / k;
-    }
-    if (750.0f > g_sim.yMm + 60.0f) {
-      const float thn = atan2f(CAM_HEIGHT_MM, 750.0f - g_sim.yMm);
-      btm = 0.5f + tanf(thn - g_pp.pitch * DEG2RAD) / k;
-    }
-    if (btm > 1.0f) btm = 1.0f;
-    if (top < -0.5f) top = -0.5f;
-    if (btm <= top + 0.02f) continue;                  // 只剩一条线 → 当没看见
-    const float span = atanf(375.0f / fwd);            // 垫子半宽张角
-    float wr = tanf(span) / tanHalfW;                  // 占画面半宽的比例
-    if (wr > 1.6f) wr = 1.6f;
-    const float cx = w * 0.5f * (1.0f + e);
-    const float hw = w * 0.5f * wr;
-    Det d;
-    d.cls  = i;
-    d.conf = (i == 0) ? 0.80f : 0.60f;
-    d.x0 = cx - hw; d.x1 = cx + hw;
-    d.y0 = top * h; d.y1 = btm * h;
-    out[n++] = d;
-  }
-  return n;
-}
-
-// ---------------------------------------------------------------------
-// 5.2 L / R = **原地旋转**（不做弧线，底盘没有"边走边转"这个能力）
-// ---------------------------------------------------------------------
-// 底盘的真实能力（电控确认）：`Chassis_Drive(forward, left, right_turn)` 里
-// right_turn 是**纯自转**（左前右后），forward 是纯平移。两者互不耦合。所以：
-//
-//     L / R : 原地转，arg = 角速度百分比     ω[°/s]  = degps × arg/100
-//     F     : 直行，  arg = 线速度百分比     v[mm/s] = mmps  × arg/100
-//     S / E : 停车 / 收尾帧（arg = 0）
-//
-//   转向段时长 = |Δθ| / ω × 1000 − lag      直行段时长 = d / v × 1000 − lag
-//
-// ★★ 协议 v1.1 §4 原本写的是"边走边转（forward=arg, right_turn=±k·arg）"，
-//    固件曾按弧线模型（ARC_K=0.7、半径≈1403 mm）实现过一版，2026-12 按要求
-//    **整段删除**（连宏一起），不留第二条语义。Z 的文档会同步改成"原地转"。
-//
-//    好处很实在：能原地转 ⇒ **横向偏差真的能修**。mode 3 的修正轮用
-//    "转 ±90° → 直行 |Δx| → 转回 ∓90°"把车横着挪过去，朝向一点不用变。
-//
-//   ⚠ 全文件"把 L/R 折算成时长"的地方都必须走下面两个 inline（planTurn、decide、
-//     simApplyTurn、mode 3 的 planPlanOnce 都在用），不要再自己写 rate。
-static inline float rotRate(float arg) {             // °/s（原地旋转）
-  return g_pp.degps * arg / 100.0f;
-}
-static inline float fwdRate(float arg) {             // mm/s（直行）
-  return g_pp.mmps * arg / 100.0f;
-}
-
-// 动作发出时按参数模型推进**仿真被控对象**（和固件自己的折算完全一致 →
-// "转一次就对准"可验证；turnErrDeg/turnErrPct 用来故意制造残余角）。
-// ★ 原地旋转：只改 yaw、**不改位置**（位置由随后的 F 段改）。
-static void simApplyTurn(int cmd, int arg, uint32_t durMs) {
-  if (!g_sim.on) return;
-  const float w = rotRate((float)arg);                                   // °/s
-  float deg = w * ((float)durMs + (float)g_pp.lag) / 1000.0f;            // 停指令后还会多转 lag ms
-  // 比例误差 = 底盘 degps 标定偏了（例如 -60 = 实际只有 40% 转速）→ 转向永远转不够，
-  // 只能靠下一张照片继续修，这正是"第 2 张不只是备胎"要演示的场景。
-  deg = deg * (1.0f + g_sim.turnErrPct / 100.0f) + g_sim.turnErrDeg;
-  g_sim.yawDeg += (cmd == 2) ? deg : -deg;
-}
-
-// dirLine = +1 前进（F）/ −1 倒车（B）。倒车方向上的里程标定和前进共用 mmps。
-static void simApplyDrive(int arg, uint32_t durMs, int dirLine = 1) {
-  if (!g_sim.on) return;
-  const float rate = fwdRate((float)arg);                                // mm/s
-  const float d = rate * ((float)durMs + (float)g_pp.lag) / 1000.0f *
-                  (1.0f + g_sim.drvErrPct / 100.0f) * (float)dirLine;    // mmps 标定偏了
-  const float th = g_sim.yawDeg * DEG2RAD;
-  g_sim.yMm += d * cosf(th);
-  g_sim.xMm += d * sinf(th);
-}
-
-static void simPrint() {
-  Serial.printf("[sim] %s yaw=%+.1f° y=%.0fmm x=%+.0fmm hide=%d turnErr=%+.1f° "
-                "turnErrPct=%+.0f%% drvErrPct=%+.0f%%（红区在左 x<0，蓝区在右 x>0）\n",
-                g_sim.on ? "ON" : "OFF", (double)g_sim.yawDeg, (double)g_sim.yMm,
-                (double)g_sim.xMm, (int)g_sim.hide, (double)g_sim.turnErrDeg,
-                (double)g_sim.turnErrPct, (double)g_sim.drvErrPct);
-}
-
 // ---------------------------------------------------------------------
 // 8.1.9 三阶段定位（ts_port）在固件里的接线
 // ---------------------------------------------------------------------
@@ -4120,13 +3856,6 @@ static void planInferOnce() {
   g_lastN = g_infer ? g_infer->run(g_rgb, g_pl.shotW, g_pl.shotH, g_lastDets, MAX_DET) : 0;
   g_lastInferMs = g_infer ? g_infer->lastMs() : 0;
   g_inferCount++;
-  if (g_sim.on) {
-    // sim：真推理照跑（耗时/CPU 与正式完全一致），跑完再用仿真框覆盖结果
-    g_lastN = simDets(g_pl.shotW, g_pl.shotH, g_lastDets, MAX_DET);
-    Serial.printf("[sim] 位姿 yaw=%+.1f° y=%.0fmm x=%+.0fmm hide=%d → 仿真框 %d 个（覆盖真检测）\n",
-                  (double)g_sim.yawDeg, (double)g_sim.yMm, (double)g_sim.xMm,
-                  (int)g_sim.hide, g_lastN);
-  }
   planMeasure(g_lastDets, g_lastN);
   Serial.printf("[plan] shot=%d/%d n=%d infer=%lums decMs=%lu | blue=%d cf=%.2f "
                 "red=%d cf=%.2f | e=%+.2f area=%.3f top=%.3f btm=%.3f yest=%+.0f(%s)\n",
@@ -4204,12 +3933,7 @@ static void planStep() {
         segSet(0, g_pl.lastCmd, g_pl.lastArg, (uint32_t)g_pl.durMs);
         segSet(1, 3, 0, 0);
         g_pl.tMotionEnd = now + (uint32_t)g_pl.durMs;
-        if (g_pl.phase == PH_TURN) {
-          g_pl.cumDeg += g_pl.turnDeg;               // ★ 累计角在动作发出时记
-          simApplyTurn(g_pl.lastCmd, g_pl.lastArg, (uint32_t)g_pl.durMs);
-        } else {
-          simApplyDrive(g_pl.lastArg, (uint32_t)g_pl.durMs);
-        }
+        if (g_pl.phase == PH_TURN) g_pl.cumDeg += g_pl.turnDeg;   // ★ 累计角在动作发出时记
         g_pl.motionLive = true;
         g_motionArmed   = true;
         Serial.printf("[plan] ACT %s arg=%d dur=%lums %s deg=%+.1f cum=%+.1f\n",
@@ -4311,7 +4035,6 @@ static void planPrintState() {
                 (unsigned long)g_pl.durMs, (double)g_pl.turnDeg, (double)g_pl.turnReqDeg,
                 cmdName(g_pl.lastCmd), g_pl.lastArg, g_motionArmed ? 1 : 0);
   planPrintParams("[plan] params");
-  simPrint();
 }
 
 static void planReset(const char *why) {
@@ -4729,7 +4452,6 @@ static void planSolveOnce() {
     g_lastN = g_infer->run(g_rgb, g_pl.shotW, g_pl.shotH, g_lastDets, MAX_DET);
     g_lastInferMs = g_infer->lastMs();
     g_inferCount++;
-    if (g_sim.on) g_lastN = simDets(g_pl.shotW, g_pl.shotH, g_lastDets, MAX_DET);
     planMeasure(g_lastDets, g_lastN);
     Serial.printf("[plan3] YOLO n=%d infer=%lums | blue=%d cf=%.2f red=%d cf=%.2f | "
                   "e=%+.2f area=%.3f top=%.3f btm=%.3f yest=%+.0f\n",
@@ -4757,16 +4479,6 @@ static void planExecStep(uint32_t now, int nextPhase, const char *nextReason) {
     //    这两句 segSet，mode 3 是搬代码时漏的。
     for (int i = 0; i < 3; ++i) segSet(i, g_pl.segCmd[i], g_pl.segArg[i], g_pl.segMs[i]);
     g_pl.tMotionEnd = now + (uint32_t)g_pl.durMs;
-    if (g_sim.on) {                                // 仿真台按同一顺序回放
-      for (int i = 0; i < g_pl.nseg; ++i) {
-        if (g_pl.segMs[i] < 20) continue;
-        if (g_pl.segCmd[i] == 0)          simApplyDrive(g_pl.segArg[i], g_pl.segMs[i], +1);
-        else if (g_pl.segCmd[i] == CMD_B) simApplyDrive(g_pl.segArg[i], g_pl.segMs[i], -1);
-        else                              simApplyTurn(g_pl.segCmd[i], g_pl.segArg[i],
-                                                        g_pl.segMs[i]);
-      }
-      simPrint();
-    }
     g_pl.motionLive = true;
     g_motionArmed   = true;                        // ★ 只有这里放开闸门
     // ★ 开"等回执"闸门：只有**最后一段**的回执才算"整段动作做完了"
@@ -5411,40 +5123,13 @@ void handleShutter() {
 
 
 // =====================================================================
-// 8.1 把模型写进 SD（现场换 A/B/site 模型的**唯一**通道 —— 用户没有读卡器）
+// 8.1 串口分块收字节（wf 用）：4 KB 一块、逐块 ACK、3 s 空闲超时
 // =====================================================================
-// ★ 2026-11-24 实测的事故与修法（协议 v2）：
-//   旧实现是"主机一把梭全发、固件裸轮询 Serial.available()"，结果卡在 [w] 256/2897904，
-//   而且**只能重新上电**才能恢复。根因有三条（都在本机实测对照过）：
-//     ① S3 原生 USB CDC 的接收端是 **FreeRTOS 队列，默认只有 256 个字（=256 字节）**
-//        （HWCDC.cpp:652 `setRxBufferSize(256)`），队列满时 ISR 直接把这个字节丢掉
-//        （HWCDC.cpp:381 `xQueueSendFromISR` 失败即丢）→ 主机发快了就永久丢数据；
-//     ② 固件没有任何超时，丢了字节就永远等"不会再来"的那一段 → 卡死；
-//     ③ FAT 的目录项在 close() 前不更新 → 卡上留下 0 字节文件（下次启动虽然能退回
-//        内置，但会误导人）。
-//   修法：
-//     ① setup() 里 `Serial.setRxBufferSize(8192)`（必须在 Serial.begin 之前调，
-//        begin() 只在队列为 NULL 时才建默认 256 的队列）；
-//     ② **逐块 ACK**：主机每次只发一块（4 KB），收到 `[w] A <累计>` 才发下一块。
-//        固件在等这一块期间是**主动阻塞读**的，所以不可能溢出 —— 慢一点，但绝不丢字节；
-//     ③ 3 s 空闲超时 + 总时长上限；任何失败都 `[w] FAIL <原因> got=x/n` 后
-//        **删掉半截文件**并返回命令循环（不会再卡死）；
-//     ④ 收完 `f.flush()`，重新打开复核大小，再打 `[w] OK size=<n> crc32=0x…`
-//        让主机对账（crc32 公式 = PC 侧 zlib.crc32）。
-//
-// 协议（全部纯 ASCII，PowerShell 5.1 也能稳定匹配）：
-//   host : "w <n>\n"
-//   board: "[w] READY <n> block=4096"
-//   host : <block> 个原始字节 → 等 board 的 "[w] A <累计字节>"
-//          ……重复到发满 n 字节……
-//   board: "[w] OK size=<n> crc32=0x########"      （失败："[w] FAIL <原因> got=<x>/<n>"）
-//   host : "reboot\n" 生效
-#define SD_UP_BLOCK      4096     // 每块字节数（主机必须按 READY 里报的 block 来发）
-#define SD_UP_IDLE_MS    3000     // 块内 3 s 收不到新字节 → 判失败
-#define SD_UP_TOTAL_MS   600000u  // 整份 10 min 上限（2.9 MB 实测 30~60 s，留足余量）
+#define SD_UP_BLOCK      4096
+#define SD_UP_IDLE_MS    3000
+#define SD_UP_TOTAL_MS   600000u
 
 // 阻塞读满 want 个字节；idleMs 内没有任何新字节就提前返回（返回实际读到的字节数）。
-// 返回 <want 表示断流/超时，调用方按失败处理。
 static int readSerialBlock(uint8_t *buf, int want, uint32_t idleMs) {
   int got = 0;
   uint32_t last = millis();
@@ -5464,9 +5149,6 @@ static int readSerialBlock(uint8_t *buf, int want, uint32_t idleMs) {
 }
 
 // 丢掉串口里已经到达的残留字节（避免被后面的 readStringUntil 当成命令）。
-// quietMs=0 → 只丢"此刻已经在缓冲区里"的；quietMs>0 → 再等这么久没有新字节才走。
-// ⚠ 传 0 是**成功路径专用**：push 成功后主机会立刻发 `reboot`，
-//   这里如果多等 300 ms 会把那条 reboot 一起吃掉（自己 review 时抓到的坑）。
 static void drainSerial(uint32_t quietMs = 0) {
   uint32_t t0 = millis();
   while (true) {
@@ -5475,72 +5157,6 @@ static void drainSerial(uint32_t quietMs = 0) {
     if (millis() - t0 >= quietMs) break;
     delay(1);
   }
-}
-
-void handleSdUpload(int n) {
-  drainSerial(60);                     // 丢掉上一轮的残留，避免被误当成模型字节
-  if (n <= 0 || n > (int)SD_MODEL_MAX_BYTES) {
-    Serial.printf("[w] FAIL 尺寸非法 %d（上限 %u）\n", n, (unsigned)SD_MODEL_MAX_BYTES);
-    return;
-  }
-  // 这里也必须走 sdMount()：直接 SD_MMC.begin() 在没有 setPins 时**必然 false**
-  //（通用 esp32s3 变体没有 BOARD_SDMMC 默认引脚），这也是当初 "w 命令永远写不进卡" 的根因。
-  if (!sdMount(true)) {
-    Serial.printf("[w] FAIL SD 不可用（阶段 %d：%s）\n", g_sdFailAt, sdFailName(g_sdFailAt));
-    return;
-  }
-  SD_MMC.mkdir("/zone2");
-  File f = SD_MMC.open(SD_MODEL_PATH, FILE_WRITE);
-  if (!f) { Serial.println("[w] FAIL 打不开目标文件"); return; }
-
-  Serial.printf("[w] READY %d block=%d\n", n, SD_UP_BLOCK);
-  static uint8_t blk[SD_UP_BLOCK];
-  int got = 0;
-  uint32_t crc = 0;                    // esp_rom_crc32_le 的滚动状态（0 = 从头算）
-  uint32_t t0 = millis();
-  bool failed = false;
-  const char *why = "";
-
-  while (got < n) {
-    int want = n - got;
-    if (want > SD_UP_BLOCK) want = SD_UP_BLOCK;
-    int r = readSerialBlock(blk, want, SD_UP_IDLE_MS);
-    if (r != want) { failed = true; why = "块超时（3s 无新字节）"; break; }
-    if (f.write(blk, r) != (size_t)r) { failed = true; why = "写卡失败"; break; }
-    crc = esp_rom_crc32_le(crc, blk, (uint32_t)r);
-    got += r;
-    Serial.printf("[w] A %d\n", got);   // 逐块 ACK：主机见到它才发下一块（流控）
-    if (millis() - t0 > SD_UP_TOTAL_MS) { failed = true; why = "总时长超限"; break; }
-  }
-
-  if (!failed) f.flush();               // 显式落盘，别让 close 之前的失败留下 0 字节文件
-  f.close();
-
-  if (!failed) {                        // 落盘复核：重新打开看大小（FAT 目录项可能没更新）
-    File chk = SD_MMC.open(SD_MODEL_PATH, FILE_READ);
-    size_t sz = chk ? (size_t)chk.size() : 0;
-    if (chk) chk.close();
-    if (sz != (size_t)n) {
-      failed = true;
-      why = "落盘后大小不符";
-      Serial.printf("[w] 复核：卡上是 %u B，应为 %d B\n", (unsigned)sz, n);
-    }
-  }
-
-  if (failed) {
-    // 回滚：删掉半截文件，保证下次启动干净地退回内置模型（而不是读一个坏文件）
-    SD_MMC.remove(SD_MODEL_PATH);
-    Serial.printf("[w] FAIL %s got=%d/%d 已删除半截文件\n", why, got, n);
-    drainSerial();
-    return;
-  }
-
-  // [w] OK 里的 crc32 也**不要**再异或：`esp_rom_crc32_le` 自带首尾取反，
-  // 分块累加后直接就是 zlib.crc32(整份)（见 modelCrc32() 上面那段实测修正）。
-  Serial.printf("[w] OK size=%d crc32=0x%08X\n", got, (unsigned)crc);
-  Serial.printf("[w] 写好 %d B -> %s（%.1f s）敲 reboot 生效\n", got, SD_MODEL_PATH,
-                (double)(millis() - t0) / 1000.0);
-  drainSerial();
 }
 
 // =====================================================================
@@ -5676,13 +5292,8 @@ void handleSerialCommand() {
     } else {
       handleSdFileWrite(a.substring(0, sep).c_str(), a.substring(sep + 1).toInt());
     }
-  } else if (line.startsWith("w ")) {
-#if SD_MODEL_SWAP
-    // 现场把一整套模型写进 SD："w <字节数>" 回车 → 板子回 "[w] READY" → 发原始字节
-    handleSdUpload(line.substring(2).toInt());
-#else
+  } else if (line == "w" || line.startsWith("w ")) {
     Serial.println("[w] 已停用：模型只认固件内置那份（换模型请重编译重烧）");
-#endif
   } else if (line == "reboot" || line == "reset") {
     Serial.println("[ctl] 重启（换模型后用它生效）");
     Serial.flush();
@@ -5704,23 +5315,6 @@ void handleSerialCommand() {
                   (g_sdMounted && SD_MMC.cardType() != CARD_NONE) ? "yes" : "no",
                   sdTypeName(SD_MMC.cardType()), (unsigned)g_sdCardMb,
                   (unsigned)g_sdMountMs, g_sdFailAt, sdFailName(g_sdFailAt));
-    if (g_sdMounted && SD_MMC.cardType() != CARD_NONE) {
-      File mf = SD_MMC.open(SD_MODEL_PATH, FILE_READ);
-      if (!mf) {
-        Serial.printf("[model] SD 上没有 %s（现场换模型就把文件放到这里）\n", SD_MODEL_PATH);
-      } else {
-        const size_t mn = (size_t)mf.size();
-        uint8_t head[8] = {0};
-        mf.read(head, sizeof(head));
-        mf.close();
-        // 头 8 字节：偏移 4..8 是 "TFL3" 魔数，可当场判断这个文件是不是 tflite
-        Serial.printf("[model] SD 文件 %s = %u B  头8字节=%02X %02X %02X %02X %02X %02X %02X %02X"
-                      " (%s)\n",
-                      SD_MODEL_PATH, (unsigned)mn,
-                      head[0], head[1], head[2], head[3], head[4], head[5], head[6], head[7],
-                      (memcmp(head + 4, "TFL3", 4) == 0) ? "TFL3 ✓" : "不是 tflite ✗");
-      }
-    }
   } else if (line == "s" || line == "shot" || line == "shutter") {
     // 快门：桌面工具 tools\shutter.py 点一下按钮就发这一条
     //（以前 `s` 是 stat 的别名，现在 `s` 专给快门；看状态敲 stat）
@@ -5769,11 +5363,10 @@ void handleSerialCommand() {
                   (double)g_pp.ytarget, (double)PLAN_ENTER_Y_MIN, PLAN_MAX_SHOTS);
     // 离散模式（mode 2）：模式/阶段/累计角/拍照/重试 + 全部可调参数与折算速率
     Serial.printf("[stat] plan mode=%d phase=%s tx=%d cum=%+.1f° shots=%d/%d aligned=%d "
-                  "blind=%d/%d red=%d/%d sim=%d\n",
+                  "blind=%d/%d red=%d/%d\n",
                   (int)g_planMode, phaseName(g_smPhase), g_txLog ? 1 : 0,
                   (double)g_pl.cumDeg, g_pl.shots, PLAN_MAX_SHOTS, g_pl.aligned ? 1 : 0,
-                  g_pl.blindFixes, BLIND_FIX_MAX, g_pl.redFixes, RED_ONLY_FIX_MAX,
-                  g_sim.on ? 1 : 0);
+                  g_pl.blindFixes, BLIND_FIX_MAX, g_pl.redFixes, RED_ONLY_FIX_MAX);
     // 协议 v1.1 上行回执：ok/bad/drop + online/fault 一行看全（fault 非 0 会另起告警行）
     Serial.printf("[stat] sts ok=%lu bad=%lu drop=%lu online=%lu fault=%lu rx=%lu xerr=%lu%s\n",
                   (unsigned long)g_sts.ok, (unsigned long)g_sts.bad,
@@ -5852,27 +5445,24 @@ void handleSerialCommand() {
                   (unsigned long)g_enterT0, g_stopping ? 1 : 0,
                   (unsigned long)g_lastSeenMs);
   } else if (line == "mode" || line.startsWith("mode ")) {
-    // mode 1 = 老的连续模式（边走边算，保留做对照）
-    // mode 2 = 离散模式（拍一张→静止推理→精确动作→停→再拍），上电默认
+    // mode 2 = 离散（拍一张→静止推理→精确动作→停→再拍），上电默认
+    // mode 3 = 单拍规划（一张照片规划全程）
     String a = line.substring(4);
     a.trim();
     if (a.isEmpty()) {
-      Serial.printf("[mode] 当前 mode=%d（1=连续「边走边算」 2=离散「拍-静止想-动」）；"
-                    "用法：mode 1 / mode 2\n", (int)g_planMode);
+      Serial.printf("[mode] 当前 mode=%d（2=离散 3=单拍规划）；用法：mode 2 / mode 3\n", (int)g_planMode);
     } else {
       const int m = a.toInt();
-      if (m != 1 && m != 2 && m != 3) {
-        Serial.printf("[mode] NG 只认 1/2/3，收到 '%s'\n", a.c_str());
+      if (m != 2 && m != 3) {
+        Serial.printf("[mode] NG 只认 2/3（mode 1 已删除），收到 '%s'\n", a.c_str());
       } else {
         g_planMode = m;
         planStopMotion();
         g_segT0 = millis();
-        if (m == 2 || m == 3) planReset("mode 切到新档");
+        planReset("mode 切到新档");
         Serial.printf("[mode] → %d（%s）\n", m,
                       (m == 3) ? "单拍规划：拍一张 → 解算 → 一次规划 → 一气呵成 → 一次验证"
-                               : (m == 2)
-                      ? "离散：拍一张 → 静止推理 → 精确动作 → 停 → 再拍"
-                      : "连续：老的边走边算（对照用）");
+                               : "离散：拍一张 → 静止推理 → 精确动作 → 停 → 再拍");
       }
     }
   } else if (line == "set" || line.startsWith("set ")) {
@@ -6119,61 +5709,6 @@ void handleSerialCommand() {
       if (g_sts.have) Serial.printf("[sts] last=%s\n", g_sts.last);
       Serial.printf("[sts] 用法：sts | sts inject $STS,1,1,0,10,0,0*XX\n");
     }
-  } else if (line == "sim" || line.startsWith("sim ")) {
-    // 仿真台（只给验收/回归用，比赛绝不打开）：真采集/真推理/真 10 Hz 都照跑，
-    // 只有"检测框"按位姿算出来。详见 §8.2.1
-    String a = line.substring(3);
-    a.trim();
-    if (a.isEmpty() || a == "show") {
-      simPrint();
-    } else if (a == "on") {
-#if !EVIDENCE_ALLOW_INJECT
-      // 比赛固件：仿真台会按位姿伪造检测框 → 直接写进证据，必须禁
-      g_sim.on = false;
-      Serial.println("[sim] 仿真台已禁用（EVIDENCE_ALLOW_INJECT=0）—— 不产生假检测框");
-#else
-      g_sim.on = true;
-      simPrint();
-#endif
-    } else if (a == "off") {
-      g_sim.on = false;
-      simPrint();
-    } else if (a == "reset") {
-      g_sim.yawDeg = 0.0f; g_sim.yMm = 0.0f; g_sim.xMm = 0.0f;
-      g_sim.turnErrDeg = 0.0f; g_sim.turnErrPct = 0.0f; g_sim.drvErrPct = 0.0f;
-      g_sim.hide = 0;
-      simPrint();
-    } else if (a.startsWith("pose ")) {
-      float yaw = 0.0f, y = 0.0f, x = 0.0f;
-      if (sscanf(a.c_str() + 5, "%f %f %f", &yaw, &y, &x) >= 2) {
-        g_sim.yawDeg = yaw; g_sim.yMm = y; g_sim.xMm = x;
-        simPrint();
-      } else {
-        Serial.println("[sim] 用法：sim pose <yaw°> <y_mm> [x_mm]（yaw 右正，y/2 是车位置）");
-      }
-    } else if (a.startsWith("hide ")) {
-      String v = a.substring(5);
-      v.trim();
-      if (v == "none")      { g_sim.hide = 0; simPrint(); }
-      else if (v == "blue") { g_sim.hide = 1; simPrint(); }
-      else if (v == "red")  { g_sim.hide = 2; simPrint(); }
-      else if (v == "both") { g_sim.hide = 3; simPrint(); }
-      else Serial.println("[sim] 用法：sim hide none|blue|red|both");
-    } else if (a.startsWith("err ")) {
-      g_sim.turnErrDeg = a.substring(4).toFloat();
-      simPrint();
-    } else if (a.startsWith("turnerr ")) {
-      // 转向角的比例误差（%）：-60 = 实际只转指令角的 40%（模拟 degps 标定偏低）
-      g_sim.turnErrPct = a.substring(8).toFloat();
-      simPrint();
-    } else if (a.startsWith("drverr ")) {
-      // 直行距离的比例误差（%）：-40 = 实际只走指令距离的 60%（模拟 mmps 标定偏低）
-      g_sim.drvErrPct = a.substring(7).toFloat();
-      simPrint();
-    } else {
-      Serial.println("[sim] 用法：sim on|off|reset|show|pose <yaw> <y> [x]|"
-                     "hide <none|blue|red|both>|err <deg>|turnerr <pct>|drverr <pct>");
-    }
   }
 }
 
@@ -6405,170 +5940,7 @@ void loop() {
     Serial.println("[ctl] 60 秒到，停车");
   }
 
-  // ---- 离散（mode 2）/ 单拍规划（mode 3）：采集、解算、动作、落盘全交给状态机 ----
-  // 老模式（mode 1）继续走下面的连续链路，一个字都没改。
-  if (g_planMode == 2 || g_planMode == 3) {
-    planStep();
-    delay(1);
-    return;
-  }
-
-  // ---- 采集（每帧都取，保证驱动里不积压旧帧）----
-  camera_fb_t *fb = esp_camera_fb_get();
-  if (!fb) {
-    static uint32_t nulls = 0;
-    nulls++;
-    static uint32_t lastNullLog = 0;
-    if (now - lastNullLog > 2000) {
-      lastNullLog = now;
-      Serial.printf("[diag] fb_get 失败累计 %u 次，已处理帧 %d，heap=%u\n",
-                    (unsigned)nulls, g_frameSeq, (unsigned)esp_get_free_heap_size());
-    }
-    delay(30);
-    return;
-  }
-  g_frameSeq++;
-
-  // ---- 每 INFER_EVERY_FRAMES 帧才解码 + 推理；其余帧只取帧丢弃 ----
-  bool doInfer = (g_frameSeq % INFER_EVERY_FRAMES) == 0;
-  uint32_t decodeMs = 0;
-  if (doInfer) {
-    uint32_t tDec0 = millis();
-    bool ok = fmt2rgb888(fb->buf, fb->len, fb->format, g_rgb);
-    decodeMs = millis() - tDec0;
-    if (!ok) { esp_camera_fb_return(fb); delay(20); return; }
-
-    g_lastN = g_infer ? g_infer->run(g_rgb, fb->width, fb->height,
-                                     g_lastDets, MAX_DET) : 0;
-    g_lastInferMs = g_infer ? g_infer->lastMs() : 0;
-    g_inferCount++;
-
-    if (g_verboseDet) {
-      Serial.printf("[det] f=%d n=%d infer=%lums\n", g_frameSeq, g_lastN,
-                    (unsigned long)g_lastInferMs);
-      for (int i = 0; i < g_lastN; ++i)
-        Serial.printf("[det] %d %.3f %.1f %.1f %.1f %.1f\n",
-                      g_lastDets[i].cls, g_lastDets[i].conf,
-                      g_lastDets[i].x0, g_lastDets[i].y0,
-                      g_lastDets[i].x1, g_lastDets[i].y1);
-    }
-  }
-  const Det *dets = g_lastDets;
-  int n = g_lastN;
-
-  // ---- 决策 + 进入判定 ----
-  // 只在**刚做完一次真推理**时更新决策与计时：跳帧期间没有新测量，
-  // 用旧图重复累加时间等于造假（"连续满足 2 秒"必须建立在真实采样上）。
-  if (doInfer) {
-    // 决策周期实测（EMA）：帧间隔直接决定"每帧位移"，所以要实时测而不是写死
-    if (g_lastDecMs) {
-      float dt = (float)(now - g_lastDecMs);
-      if (dt > 200.0f && dt < 20000.0f) g_cycleMs = g_cycleMs * 0.7f + dt * 0.3f;
-    }
-    g_lastDecMs = now;
-
-    g_dec = decide(dets, n, fb->width, fb->height, g_cycleMs);
-
-    if (g_dec.hasBlue) g_lastSeenMs = now;
-
-    // 进入判定：物理位置 + 底边比例 + 面积下限 + 横向对准（全部是比例量，分辨率无关）
-    bool cond;
-    if (g_dec.hasBlue) {
-      cond = (g_dec.yEst >= ENTER_Y_MM) &&
-             (g_dec.bottomY >= ENTER_BOTTOM_MIN) &&
-             (g_dec.areaRatio >= ENTER_AREA_MIN) &&
-             (fabsf(g_dec.e) <= ENTER_E_MAX);
-    } else {
-      // 蓝框整个消失：只有在**真的成立过一次进入判定**之后才算"仍然满足" ——
-      // 实测 pitch=20° 时车开到 y>1255 蓝垫会整个滑出相机近场（表 A5），
-      // 那时看不见不是"走错了"，而是"一定在蓝垫正上方"。
-      // ★ 用 g_enterT0 判断，不能用 g_stopping：后者还可能因为"超时停车"置位，
-      //   那条路径不该被当成"已进入"（第一版就踩了这个坑，日志里出现
-      //   yest=-1000000 却报"进入判定成立"）。
-      cond = (g_enterT0 != 0);
-    }
-
-    if (cond) {
-      if (!g_enterT0) {
-        g_enterT0 = now ? now : 1;      // 用时间戳累加，不用帧数
-        g_stopping = true;              // ★ 立刻停车：先停下再确认，避免确认期间冲进盲区
-        Serial.printf("[ctl] 进入判定成立 yest=%.0f area=%.2f btm=%.2f top=%.2f → 停车确认 2 s\n",
-                      g_dec.yEst, g_dec.areaRatio, g_dec.bottomY, g_dec.topY);
-      }
-    } else if (g_enterT0 && (now - g_enterT0) < STOP_CONFIRM_MS) {
-      Serial.println("[ctl] 进入判定中断 → 2 秒重新计时（车保持停车）");
-      g_enterT0 = 0;
-    }
-  }
-  Decision &d = g_dec;
-  bool stoppedOk = g_enterT0 && (now - g_enterT0 >= STOP_CONFIRM_MS);
-
-  // ---- 动作：停车 / 两段计划 ----
-  if (g_finished || g_stopping) {
-    segSet(0, 3, 0, 0xFFFFFFFFu);       // 一整段 S，10 Hz 任务照发，不触发 300ms 失联
-    segSet(1, 3, 0, 0);
-    g_lastCmd = 3; g_lastArg = 0;
-    g_txCmd = 3; g_txArg = 0;
-  } else if (doInfer) {
-    applyDecision(d);
-    g_lastCmd = (d.turnMs > 0) ? d.turnCmd : d.cmd;
-    g_lastArg = (d.turnMs > 0) ? d.turnArg : d.arg;
-  }
-  // 看不见蓝区太久 → 停车，别盲开出界（R6：越界 = 本轮失败）
-  // 从来没见过蓝区时用发令时刻起算，避免原地一直爬。
-  {
-    const uint32_t seenRef = g_lastSeenMs ? g_lastSeenMs : g_runStartMs;
-    if (!g_stopping && (now - seenRef) > LOST_STOP_MS) {
-      Serial.printf("[ctl] 连续 %lums 看不见蓝区 → 停车\n",
-                    (unsigned long)(now - seenRef));
-      g_stopping = true;
-      g_finished = true;
-      segSet(0, 3, 0, 0xFFFFFFFFu); segSet(1, 3, 0, 0);
-      g_lastCmd = 3; g_txCmd = 3;
-    }
-  }
-
-  // ---- 留证 ----
-  char json[320];
-  snprintf(json, sizeof(json),
-           "{\"t\":%lu,\"f\":%d,\"n\":%d,\"cls\":%d,\"conf\":%.2f,"
-           "\"box\":[%.0f,%.0f,%.0f,%.0f],\"e\":%.2f,\"area\":%.3f,"
-           "\"top\":%.3f,\"btm\":%.3f,\"yest\":%.0f,"
-           "\"cmd\":\"%s\",\"arg\":%d,\"enter\":%d,\"stop\":%d,\"inf\":%d,\"ims\":%lu}",
-           (unsigned long)elapsed, g_frameSeq, n,
-           n > 0 ? dets[0].cls : -1, n > 0 ? dets[0].conf : 0.0f,
-           n > 0 ? dets[0].x0 : 0.0f, n > 0 ? dets[0].y0 : 0.0f,
-           n > 0 ? dets[0].x1 : 0.0f, n > 0 ? dets[0].y1 : 0.0f,
-           d.e, d.areaRatio, d.topY, d.bottomY, d.yEst, cmdName(g_lastCmd), g_lastArg,
-           (g_enterT0 ? 1 : 0), stoppedOk ? 1 : 0, doInfer ? 1 : 0,
-           (unsigned long)(doInfer ? g_lastInferMs : 0));
-  if (g_evidenceOpen && g_logFh) { g_logFh.println(json); g_logFh.flush(); }
-
-  if (g_frameSeq % SAVE_EVERY_FRAMES == 0) evidenceFrame(fb);
-
-  if (doInfer || g_frameSeq % 30 == 0) {
-    char ybuf[12];
-    if (d.hasBlue) snprintf(ybuf, sizeof(ybuf), "%+.0f", d.yEst);
-    else           snprintf(ybuf, sizeof(ybuf), "----");
-    Serial.printf("[run] t=%5lu f=%3d n=%d c=%s e=%+.2f area=%.2f top=%.2f btm=%.2f "
-                  "yest=%s cf=%.2f trn=%d/%lums run=%lums cyc=%.0fms stop=%d "
-                  "dec=%lums infer=%lums cmd=%lu heap=%u psram=%u\n",
-                  (unsigned long)elapsed, g_frameSeq, n, cmdName(g_lastCmd),
-                  d.e, d.areaRatio, d.topY, d.bottomY, ybuf, (double)d.conf,
-                  d.turnMs > 0 ? d.turnCmd : 3, (unsigned long)d.turnMs,
-                  (unsigned long)d.runMs, (double)g_cycleMs, stoppedOk ? 1 : 0,
-                  (unsigned long)decodeMs,
-                  (unsigned long)(doInfer ? g_lastInferMs : 0),
-                  (unsigned long)g_cmdSent,
-                  (unsigned)esp_get_free_heap_size(), (unsigned)ESP.getFreePsram());
-  }
-
-  esp_camera_fb_return(fb);
-
-  if (stoppedOk && !g_finished) {
-    Serial.println("[ctl] 已进入蓝区并停稳 2 秒 → 本轮完成");
-    g_finished = true;
-    evidenceClose();
-  }
+  // 只保留 mode 2 / 3（老的 mode 1 连续链路已删除）
+  planStep();
   delay(2);
 }
