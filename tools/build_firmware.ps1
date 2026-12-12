@@ -13,7 +13,7 @@ build_firmware.ps1 —— 编译（可选烧录）ESP32 固件
 param(
     [string]$Port = "",
     [string]$Monitor = "",
-    [string]$Fqbn = "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=huge_app"
+    [string]$Fqbn = "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=custom,CDCOnBoot=cdc"
 )
 
 $ErrorActionPreference = "Stop"
